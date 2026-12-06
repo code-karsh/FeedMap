@@ -34,22 +34,30 @@ def _trace(name: str, model: str, prompt: str):
     )
 
 
-def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep):
+def _call_with_retry(fn, sleep=time.sleep):
+    """Run a Gemini call, backing off on rate limits and transient server errors."""
     for attempt in range(MAX_RETRIES + 1):
         try:
-            return _gemini().models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    response_mime_type="application/json",
-                    temperature=0,
-                ),
-            )
+            return fn()
         except errors.APIError as e:
             if e.code not in RETRY_CODES or attempt == MAX_RETRIES:
                 raise
             sleep(min(2**attempt * 2, 120) + random.random())
+
+
+def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep):
+    return _call_with_retry(
+        lambda: _gemini().models.generate_content(
+            model=model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system,
+                response_mime_type="application/json",
+                temperature=0,
+            ),
+        ),
+        sleep,
+    )
 
 
 def generate_json[T: BaseModel](
