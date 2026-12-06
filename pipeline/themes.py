@@ -5,11 +5,12 @@ import os
 from datetime import UTC, datetime
 
 import numpy as np
+from google.genai import errors
 from pydantic import BaseModel
 
 from pipeline.cluster import centroids, cluster_embeddings, match_clusters
 from pipeline.db import fetch_all, from_vector
-from pipeline.llm import generate_json
+from pipeline.llm import generate_json, is_daily_quota, stop_reason
 from pipeline.priority import growth_14d, priority_scores
 
 PLACEHOLDER = "Untitled"
@@ -118,7 +119,15 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
             continue
         c = X[idxs].mean(axis=0)
         nearest = sorted(idxs, key=lambda i: float(np.linalg.norm(X[i] - c)))[:NAME_SAMPLE]
-        named = name_theme([rows[i]["gloss_en"] or rows[i]["text"] for i in nearest])
+        try:
+            named = name_theme([rows[i]["gloss_en"] or rows[i]["text"] for i in nearest])
+        except errors.APIError as e:
+            # An unnamed theme keeps its placeholder and is named on the next run.
+            if is_daily_quota(e):
+                print(f"Theme naming stopped ({stop_reason()}); unnamed themes wait for next run.")
+                break
+            print(f"Could not name theme {t}: Gemini error {e.code}")
+            continue
         if named:
             db.table("themes").update(
                 {"name": named.name, "description": named.description}

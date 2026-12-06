@@ -11,7 +11,7 @@ from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 RETRY_CODES = {429, 500, 503}  # rate limit and transient server errors
-MAX_RETRIES = 8
+MAX_RETRIES = 5  # backoff 2 + 4 + 8 + 16 + 32 seconds: about a minute per call at worst
 
 _client: genai.Client | None = None
 
@@ -34,18 +34,55 @@ def _trace(name: str, model: str, prompt: str):
     )
 
 
+class GeminiStopped(errors.APIError):
+    """Raised instead of calling Gemini once a daily quota or the run's time budget is spent."""
+
+    def __init__(self, reason: str):
+        super().__init__(429, {"error": {"message": f"Gemini stopped for this run: {reason}"}})
+
+
+# Set once per run. After a daily quota 429 (or when the time budget is gone) every later
+# Gemini call fails at once, so the run finishes instead of backing off on calls that cannot work.
+_stop_reason: str | None = None
+_deadline: float | None = None
+
+
+def start_run(budget_seconds: float | None = None) -> None:
+    """Reset the stop flag and start the run's time budget (None means no limit)."""
+    global _stop_reason, _deadline
+    _stop_reason = None
+    _deadline = time.monotonic() + budget_seconds if budget_seconds is not None else None
+
+
+def stop_reason() -> str | None:
+    return _stop_reason
+
+
 def is_daily_quota(e: errors.APIError) -> bool:
-    """A per-day free-tier limit: waiting a few minutes will not help."""
-    return e.code == 429 and "PerDay" in str(e)
+    """A per-day free-tier limit (or a stop for this run): waiting a few minutes will not help."""
+    return isinstance(e, GeminiStopped) or (e.code == 429 and "PerDay" in str(e))
+
+
+def _check_not_stopped() -> None:
+    global _stop_reason
+    if _stop_reason is None and _deadline is not None and time.monotonic() >= _deadline:
+        _stop_reason = "run time budget used up"
+    if _stop_reason:
+        raise GeminiStopped(_stop_reason)
 
 
 def _call_with_retry(fn, sleep=time.sleep):
     """Run a Gemini call, backing off on rate limits and transient server errors."""
+    global _stop_reason
     for attempt in range(MAX_RETRIES + 1):
+        _check_not_stopped()
         try:
             return fn()
         except errors.APIError as e:
-            if e.code not in RETRY_CODES or is_daily_quota(e) or attempt == MAX_RETRIES:
+            if is_daily_quota(e):
+                _stop_reason = "daily quota used up"
+                raise
+            if e.code not in RETRY_CODES or attempt == MAX_RETRIES:
                 raise
             sleep(min(2**attempt * 2, 120) + random.random())
 

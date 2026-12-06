@@ -8,7 +8,7 @@ from google.genai import errors
 from pydantic import BaseModel, Field
 
 from pipeline.language import detect_script, tag_language
-from pipeline.llm import generate_json
+from pipeline.llm import generate_json, is_daily_quota, stop_reason
 
 BATCH_SIZE = 30
 
@@ -139,7 +139,10 @@ def classify_pending(db, limit: int = 1000) -> int:
         try:
             results = classify_reviews(chunk)
         except errors.APIError as e:
-            # Gemini stayed down after retries: leave these untyped so the next run retries them.
+            # Leave these untyped so the next run retries them.
+            if is_daily_quota(e):
+                print(f"Classification stopped ({stop_reason()}); the rest waits for the next run.")
+                break
             print(f"Skipping {len(chunk)} reviews: Gemini error {e.code}")
             continue
         db.table("reviews").upsert(

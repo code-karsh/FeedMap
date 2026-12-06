@@ -6,7 +6,7 @@ import os
 from google.genai import errors, types
 
 from pipeline.db import fetch_all, to_vector
-from pipeline.llm import _call_with_retry, _gemini, is_daily_quota
+from pipeline.llm import _call_with_retry, _gemini, is_daily_quota, stop_reason
 
 DIMS = 768
 BATCH = 100
@@ -49,7 +49,7 @@ def embed_pending(db, limit: int = DAILY_CAP) -> int:
             vectors = embed_texts([r["gloss_en"] for r in chunk])
         except errors.APIError as e:
             if is_daily_quota(e):
-                print("Daily embedding quota used up; the rest will be embedded tomorrow.")
+                print(f"Embedding stopped ({stop_reason()}); the rest waits for the next run.")
                 break
             print(f"Skipping {len(chunk)} embeddings: Gemini error {e.code}")
             continue

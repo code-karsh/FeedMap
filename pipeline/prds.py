@@ -8,7 +8,7 @@ from google.genai import errors
 
 from pipeline.db import fetch_all, from_vector
 from pipeline.graph import run_theme
-from pipeline.llm import is_daily_quota
+from pipeline.llm import is_daily_quota, stop_reason
 from pipeline.prd import render_markdown
 from pipeline.themes import PLACEHOLDER
 from pipeline.tickets import draft_ticket
@@ -92,13 +92,26 @@ def has_prd(db, theme_id: int) -> bool:
     return bool(db.table("prds").select("id").eq("theme_id", theme_id).execute().data)
 
 
-def build_prds(db, force: bool = False) -> int:
-    """Skips themes that already have a PRD unless `force`. Stops on a daily Gemini quota."""
+def count_pending_prds(db) -> int:
+    """Top themes (named, with reviews) that do not have a PRD yet."""
+    return sum(
+        not has_prd(db, t["id"])
+        for app in db.table("apps").select("id").execute().data
+        for t in top_themes(db, app["id"])
+    )
+
+
+def build_prds(db, force: bool = False, limit: int | None = None) -> int:
+    """Skips themes that already have a PRD unless `force`. Writes at most `limit` PRDs per run.
+    Stops when Gemini is out of daily quota or the run's time budget."""
     made = 0
     for app in db.table("apps").select("id,name").execute().data:
         for theme in top_themes(db, app["id"]):
             if not force and has_prd(db, theme["id"]):
                 continue
+            if limit is not None and made >= limit:
+                print(f"PRD cap of {limit} per run reached; the rest waits for the next run.")
+                return made
             reviews = sample_reviews(db, theme["id"])
             if not reviews:
                 continue
@@ -106,7 +119,7 @@ def build_prds(db, force: bool = False) -> int:
                 result = run_theme(theme, reviews)
             except errors.APIError as e:
                 if is_daily_quota(e):
-                    print("Daily Gemini quota used up; remaining PRDs next run.")
+                    print(f"PRDs stopped ({stop_reason()}); the rest waits for the next run.")
                     return made
                 print(f"PRD for '{theme['name']}' failed: Gemini error {e.code}")
                 continue

@@ -1,16 +1,18 @@
 """Daily pipeline entry point: scrape, classify, embed, cluster into themes, write PRDs."""
 
 import os
+import time
 from datetime import datetime
 
 from dotenv import load_dotenv
 
 from pipeline.classify import classify_pending
-from pipeline.embed import embed_pending
+from pipeline.embed import DAILY_CAP, embed_pending
+from pipeline.llm import start_run, stop_reason
 from pipeline.match import rebuild_matches
-from pipeline.prds import build_prds
+from pipeline.prds import build_prds, count_pending_prds
 from pipeline.scraper import LANGS, default_since, scrape_app
-from pipeline.themes import rebuild_themes
+from pipeline.themes import PLACEHOLDER, rebuild_themes
 from supabase import Client, create_client
 
 
@@ -47,17 +49,63 @@ def scrape_and_store(db: Client) -> int:
     return total
 
 
+def count(query) -> int:
+    return query.limit(1).execute().count
+
+
+def log_backlog(db) -> None:
+    """Say what is still undone. Nothing is stored: each stage finds its own leftovers next run."""
+    reviews = db.table("reviews").select("review_id", count="exact")
+    left = {
+        "unclassified reviews": count(reviews.is_("type", "null")),
+        "reviews without an embedding": count(
+            db.table("reviews")
+            .select("review_id", count="exact")
+            .is_("embedding", "null")
+            .not_.is_("gloss_en", "null")
+            .neq("type", "praise")
+        ),
+        "unnamed themes": count(
+            db.table("themes").select("id", count="exact").eq("name", PLACEHOLDER).gt("volume", 0)
+        ),
+        "top themes without a PRD": count_pending_prds(db),
+    }
+    why = f" (Gemini stopped: {stop_reason()})" if stop_reason() else ""
+    print(f"Left for the next run{why}:")
+    for what, n in left.items():
+        print(f"  {n} {what}")
+
+
 def main() -> None:
     load_dotenv()
+    started = time.monotonic()
+    # The job times out at 30 minutes. Stop calling Gemini at 25 so the run ends cleanly.
+    start_run(float(os.environ.get("RUN_BUDGET_MINUTES", "25")) * 60)
+    classify_cap = int(os.environ.get("CLASSIFY_LIMIT", "1000"))
+    embed_cap = min(int(os.environ.get("EMBED_LIMIT", DAILY_CAP)), DAILY_CAP)
+    prd_cap = int(os.environ.get("PRD_LIMIT", "4"))
+    print(f"Caps per run: {classify_cap} classify, {embed_cap} embed, {prd_cap} PRDs")
+
+    def stage(name: str) -> None:
+        print(f"[{(time.monotonic() - started) / 60:4.1f} min] {name}")
+
     db = get_client()
+    stage("scrape")
     total = scrape_and_store(db)  # this read/write also keeps the free Supabase project awake
     print(f"Scraped: {total} reviews")
-    limit = int(os.environ.get("CLASSIFY_LIMIT", "1000"))
-    print(f"Classified: {classify_pending(db, limit)} reviews")
-    print(f"Embedded: {embed_pending(db)} reviews")
+    # Priority order: classify, embed, themes, PRDs. Each stage works on what the one before
+    # finished, and each stops quietly when Gemini is out of quota.
+    stage("classify")
+    print(f"Classified: {classify_pending(db, classify_cap)} reviews")
+    stage("embed")
+    print(f"Embedded: {embed_pending(db, embed_cap)} reviews")
+    stage("themes")
     rebuild_themes(db)
     print(f"Cross-app theme matches: {rebuild_matches(db)}")
-    print(f"PRDs written: {build_prds(db)}")
+    stage("PRDs")
+    print(f"PRDs written: {build_prds(db, limit=prd_cap)}")
+    stage("done")
+    log_backlog(db)
 
 
 if __name__ == "__main__":

@@ -114,3 +114,17 @@ def test_reclassify_resumes_after_saved_position(monkeypatch, tmp_path):
     ):
         reclassify.reclassify(MagicMock())
     assert seen == ["c"] and reclassify.PROGRESS.read_text() == "c"
+
+
+def test_pending_stops_at_daily_quota():
+    from unittest.mock import MagicMock
+
+    from google.genai import errors
+
+    db = MagicMock()
+    many = [{"review_id": str(i), "text": "t", "rating": 1} for i in range(70)]  # 3 batches
+    db.table().select().is_().order().limit().execute().data = many
+    err = errors.APIError(429, {"error": {"message": "RequestsPerDay"}})
+    with patch.object(classify, "classify_reviews", side_effect=err) as cr:
+        assert classify.classify_pending(db) == 0
+    assert cr.call_count == 1  # did not try the other two batches
