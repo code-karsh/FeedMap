@@ -5,8 +5,8 @@ language layer.
   without = the English-only baseline prompt, no language hints
 
 Usage:
-  uv run python evals/classifier.py             # full gold set, saves JSON + eval_runs row
-  uv run python evals/classifier.py --slice 50  # fixed 50-review slice (used by CI), JSON only
+  uv run python -m evals.classifier             # full gold set, saves JSON + eval_runs row
+  uv run python -m evals.classifier --slice 50  # fixed 50-review slice (used by CI), JSON only
 
 Macro F1 is averaged over the types that appear in the gold labels of that group, so a type
 nobody labelled in a group does not count as a 0.
@@ -82,6 +82,10 @@ def evaluate(rows: list[dict], preds: dict[str, str]) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--slice", type=int, default=None, help="evaluate a fixed N-review slice")
+    parser.add_argument(
+        "--min-f1", type=float, default=None,
+        help="exit with an error if overall macro F1 with the language layer is below this",
+    )
     args = parser.parse_args()
 
     load_dotenv()
@@ -120,6 +124,9 @@ def main() -> None:
             {"eval_name": "classifier", "metrics": result, "config": config}
         ).execute()
         print("Saved to eval_runs and evals/results/")
+    overall_f1 = result["with_language_layer"]["overall"]["macro_f1"]
+    if args.min_f1 is not None and overall_f1 < args.min_f1:
+        raise SystemExit(f"Overall macro F1 {overall_f1} is below the floor {args.min_f1}")
 
 
 if __name__ == "__main__":
