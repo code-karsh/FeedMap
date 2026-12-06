@@ -1,4 +1,4 @@
-"""Daily pipeline entry point: scrape, classify, embed, cluster into themes."""
+"""Daily pipeline entry point: scrape, classify, embed, cluster into themes, write PRDs."""
 
 import os
 from datetime import datetime
@@ -7,6 +7,8 @@ from dotenv import load_dotenv
 
 from pipeline.classify import classify_pending
 from pipeline.embed import embed_pending
+from pipeline.match import rebuild_matches
+from pipeline.prds import build_prds
 from pipeline.scraper import LANGS, default_since, scrape_app
 from pipeline.themes import rebuild_themes
 from supabase import Client, create_client
@@ -54,6 +56,8 @@ def main() -> None:
     print(f"Classified: {classify_pending(db, limit)} reviews")
     print(f"Embedded: {embed_pending(db)} reviews")
     rebuild_themes(db)
+    print(f"Cross-app theme matches: {rebuild_matches(db)}")
+    print(f"PRDs written: {build_prds(db)}")
 
 
 if __name__ == "__main__":
