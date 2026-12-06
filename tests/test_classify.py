@@ -42,3 +42,16 @@ def test_missing_id_marks_other(monkeypatch):
     with patch.object(classify, "generate_json", return_value=Batch(results=[res("a")])):
         stored = classify.classify_reviews(REVIEWS)
     assert stored["a"]["type"] == "bug" and stored["b"]["type"] == "other"
+
+
+def test_pending_skips_chunk_when_gemini_down():
+    from unittest.mock import MagicMock
+
+    from google.genai import errors
+
+    db = MagicMock()
+    db.table().select().is_().order().limit().execute().data = REVIEWS
+    err = errors.APIError(503, {"error": {"message": "busy"}})
+    with patch.object(classify, "classify_reviews", side_effect=err):
+        assert classify.classify_pending(db) == 0
+    db.table().upsert.assert_not_called()

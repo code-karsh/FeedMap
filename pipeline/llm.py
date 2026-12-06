@@ -11,7 +11,7 @@ from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 RETRY_CODES = {429, 500, 503}  # rate limit and transient server errors
-MAX_RETRIES = 6
+MAX_RETRIES = 8
 
 _client: genai.Client | None = None
 
@@ -49,7 +49,7 @@ def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep):
         except errors.APIError as e:
             if e.code not in RETRY_CODES or attempt == MAX_RETRIES:
                 raise
-            sleep(min(2**attempt * 2, 60) + random.random())
+            sleep(min(2**attempt * 2, 120) + random.random())
 
 
 def generate_json[T: BaseModel](

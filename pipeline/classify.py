@@ -4,6 +4,7 @@ import json
 import os
 from typing import Literal
 
+from google.genai import errors
 from pydantic import BaseModel, Field
 
 from pipeline.language import detect_script, tag_language
@@ -128,10 +129,17 @@ def classify_pending(db, limit: int = 1000) -> int:
         .execute()
         .data
     )
+    done = 0
     for i in range(0, len(rows), BATCH_SIZE):
         chunk = rows[i : i + BATCH_SIZE]
-        results = classify_reviews(chunk)
+        try:
+            results = classify_reviews(chunk)
+        except errors.APIError as e:
+            # Gemini stayed down after retries: leave these untyped so the next run retries them.
+            print(f"Skipping {len(chunk)} reviews: Gemini error {e.code}")
+            continue
         db.table("reviews").upsert(
             [{**r, **results[r["review_id"]]} for r in chunk], on_conflict="review_id"
         ).execute()
-    return len(rows)
+        done += len(chunk)
+    return done
