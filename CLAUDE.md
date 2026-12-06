@@ -145,3 +145,4 @@ cd web && npm install && npm run dev # website locally
 - Supabase uses the new keys: `SUPABASE_SECRET_KEY` (pipeline, server) and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (browser). No legacy anon or service_role keys.
 - Scraper fetches `en` and `hi` reviews (country `in`). First run: last 90 days, max 3,000 per app and language. No reviewer names are stored.
 - Embeddings are 768-dimensional.
+- Gold set: ~230 reviews sampled per language group (en, hinglish, hi_latn, hi_deva, other_indic), at least 40% non-praise, template in `evals/gold_template.csv` with no model predictions. Utkarsh labels it and saves it as `evals/gold_set.csv`. Groups are chosen using the pipeline's own language tags, so reviews it mis-tagged are under-sampled; report this on the Evals page.
