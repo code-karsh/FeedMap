@@ -91,9 +91,9 @@ GEMINI_MODEL_FAST=
 GEMINI_MODEL_SMART=
 GEMINI_EMBED_MODEL=
 SUPABASE_URL=
-SUPABASE_SERVICE_KEY=
+SUPABASE_SECRET_KEY=
 NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 LANGFUSE_PUBLIC_KEY=
 LANGFUSE_SECRET_KEY=
 LANGFUSE_BASE_URL=https://cloud.langfuse.com
@@ -142,3 +142,6 @@ cd web && npm install && npm run dev # website locally
 - Region for Langfuse: EU.
 - No voice features in v1.
 - No separate backend: Vercel API routes only.
+- Supabase uses the new keys: `SUPABASE_SECRET_KEY` (pipeline, server) and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (browser). No legacy anon or service_role keys.
+- Scraper fetches `en` and `hi` reviews (country `in`). First run: last 90 days, max 3,000 per app and language. No reviewer names are stored.
+- Embeddings are 768-dimensional.
