@@ -68,12 +68,15 @@ def test_baseline_payload_has_no_language_hint(monkeypatch):
     assert "lang_hint" not in gen.call_args.kwargs["prompt"]
 
 
-def test_reclassify_updates_only_changed_types(monkeypatch):
+def test_reclassify_updates_only_changed_types(monkeypatch, tmp_path):
     from unittest.mock import MagicMock
 
     from pipeline import reclassify
 
-    monkeypatch.setattr(reclassify, "BACKUP", __import__("pathlib").Path(".uvtmp/test_backup.json"))
+
+    for name, f in (("BACKUP", "backup.json"), ("PROGRESS", "progress.txt")):
+        path = tmp_path / f
+        monkeypatch.setattr(reclassify, name, path)
     db = MagicMock()
     rows = [
         {"review_id": "a", "text": "t", "rating": 1, "type": "bug"},
@@ -88,3 +91,26 @@ def test_reclassify_updates_only_changed_types(monkeypatch):
         changes = reclassify.reclassify(db)
     assert dict(changes) == {"bug -> service": 1}  # c's `other` is treated as a failed call
     db.table().update.assert_called_once_with({"type": "service"})
+
+
+def test_reclassify_resumes_after_saved_position(monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+
+    from pipeline import reclassify
+
+    monkeypatch.setattr(reclassify, "BACKUP", tmp_path / "backup.json")
+    monkeypatch.setattr(reclassify, "PROGRESS", tmp_path / "progress.txt")
+    reclassify.PROGRESS.write_text("b")
+    rows = [{"review_id": i, "text": "t", "rating": 1, "type": "bug"} for i in "abc"]
+    seen = []
+
+    def fake(chunk):
+        seen.extend(r["review_id"] for r in chunk)
+        return {r["review_id"]: {"type": "bug"} for r in chunk}
+
+    with (
+        patch.object(reclassify, "fetch_all", return_value=rows),
+        patch.object(reclassify, "classify_reviews", side_effect=fake),
+    ):
+        reclassify.reclassify(MagicMock())
+    assert seen == ["c"] and reclassify.PROGRESS.read_text() == "c"
