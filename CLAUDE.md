@@ -101,7 +101,10 @@ GITHUB_TOKEN=
 GITHUB_TICKETS_REPO=code-karsh/feedmap-demo-tickets
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=
 TURNSTILE_SECRET_KEY=
+ADMIN_TOKEN=
 ```
+
+Optional pipeline limits (defaults in `pipeline/run_daily.py`): `CLASSIFY_LIMIT`, `EMBED_LIMIT`, `PRD_LIMIT`, `RUN_BUDGET_MINUTES`.
 
 Keep `.env.example` in sync with this list.
 
@@ -153,3 +156,4 @@ cd web && npm install && npm run dev # website locally
 - Reviews carry a `label_version` (migration 004). `pipeline.reclassify` only processes non-praise reviews with an older version, so it never repeats work. Bump `LABEL_VERSION` in `pipeline/classify.py` when labels change. Run migration 004 before merging code that writes it.
 - Every Gemini request is counted per step (`pipeline.llm.call_summary`), retries included, because Google counts them against the 500-a-day free-tier limit. The ~350 calls that used most of the quota on 6 Dec were the initial full classification of all reviews, not a bug.
 - Cost eval (`evals/cost.py`): "estimated cost on the paid tier", rupees per 1,000 reviews = classification (measured from Langfuse tokens) + embedding (estimated from text length). Paid list prices from aistudio.google.com/docs/pricing, USD to INR 93.10 (6 Dec 2026). The smart model price doubles on 1 Jan 2027. Langfuse is read through the v2 observations API.
+- Growth and the weekly chart only use an app's fully scraped history. The scraper keeps the newest reviews up to a cap, so busy apps reach back only 1 to 2 weeks and older reviews are sparse. `coverage_start` (pipeline/priority.py) walks back week by week until a week has under 25% of the latest week; it is saved in `apps.history_start` (migration 005). Growth is None (and counts 0 in the priority score, formula unchanged) until there are 28 days of full history; the chart leaves out earlier weeks.

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from pipeline.cluster import centroids, cluster_embeddings, match_clusters
 from pipeline.db import fetch_all, from_vector
 from pipeline.llm import generate_json, is_daily_quota, stop_reason
-from pipeline.priority import growth_14d, priority_scores
+from pipeline.priority import coverage_start, growth_14d, priority_scores
 
 PLACEHOLDER = "Untitled"
 NAME_SAMPLE = 15
@@ -37,11 +37,11 @@ def name_theme(glosses: list[str], model: str | None = None) -> ThemeName | None
     )
 
 
-def theme_stats(rows: list[dict], now: datetime) -> dict:
+def theme_stats(rows: list[dict], now: datetime, history_start: datetime | None = None) -> dict:
     """rows: this theme's reviews (rating, severity, review_date as datetime)."""
     return {
         "volume": len(rows),
-        "growth": growth_14d([r["review_date"] for r in rows], now),
+        "growth": growth_14d([r["review_date"] for r in rows], now, history_start),
         "avg_rating": sum(r["rating"] for r in rows) / len(rows),
         "avg_severity": sum(r["severity"] for r in rows) / len(rows),
     }
@@ -53,6 +53,16 @@ def _parse(r: dict) -> dict:
 
 def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
     now = now or datetime.now(UTC)
+    # Where this app's fully scraped history begins. Saved for the website's chart and notes.
+    all_dates = fetch_all(
+        lambda: db.table("reviews").select("review_id,review_date").eq("app_id", app["id"])
+        .order("review_id")
+    )
+    dates = [datetime.fromisoformat(r["review_date"]) for r in all_dates]
+    history_start = coverage_start(dates, now)
+    db.table("apps").update({"history_start": history_start.date().isoformat()}).eq(
+        "id", app["id"]
+    ).execute()
     rows = [
         _parse(r)
         for r in fetch_all(
@@ -97,7 +107,7 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
         if t is not None:
             members.setdefault(t, []).append(idx)
     theme_ids = list(members)
-    stats = [theme_stats([rows[i] for i in members[t]], now) for t in theme_ids]
+    stats = [theme_stats([rows[i] for i in members[t]], now, history_start) for t in theme_ids]
     for t, s, score in zip(theme_ids, stats, priority_scores(stats), strict=True):
         db.table("themes").update(
             {
