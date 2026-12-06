@@ -66,3 +66,25 @@ def test_baseline_payload_has_no_language_hint(monkeypatch):
     with patch.object(classify, "generate_json", return_value=None) as gen:
         classify.classify_reviews(REVIEWS, baseline=True)
     assert "lang_hint" not in gen.call_args.kwargs["prompt"]
+
+
+def test_reclassify_updates_only_changed_types(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from pipeline import reclassify
+
+    monkeypatch.setattr(reclassify, "BACKUP", __import__("pathlib").Path(".uvtmp/test_backup.json"))
+    db = MagicMock()
+    rows = [
+        {"review_id": "a", "text": "t", "rating": 1, "type": "bug"},
+        {"review_id": "b", "text": "t", "rating": 1, "type": "ux"},
+        {"review_id": "c", "text": "t", "rating": 1, "type": "pricing"},
+    ]
+    new = {"a": {"type": "service"}, "b": {"type": "ux"}, "c": {"type": "other"}}
+    with (
+        patch.object(reclassify, "fetch_all", return_value=rows),
+        patch.object(reclassify, "classify_reviews", return_value=new),
+    ):
+        changes = reclassify.reclassify(db)
+    assert dict(changes) == {"bug -> service": 1}  # c's `other` is treated as a failed call
+    db.table().update.assert_called_once_with({"type": "service"})
