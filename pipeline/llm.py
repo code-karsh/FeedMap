@@ -1,4 +1,4 @@
-"""Gemini calls: JSON output validated by Pydantic, backoff on 429, Langfuse tracing."""
+"""Gemini calls: JSON output validated by Pydantic, backoff on 429/503, Langfuse tracing."""
 
 import json
 import os
@@ -10,7 +10,8 @@ from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
-MAX_429_RETRIES = 6
+RETRY_CODES = {429, 500, 503}  # rate limit and transient server errors
+MAX_RETRIES = 6
 
 _client: genai.Client | None = None
 
@@ -34,7 +35,7 @@ def _trace(name: str, model: str, prompt: str):
 
 
 def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep):
-    for attempt in range(MAX_429_RETRIES + 1):
+    for attempt in range(MAX_RETRIES + 1):
         try:
             return _gemini().models.generate_content(
                 model=model,
@@ -46,7 +47,7 @@ def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep):
                 ),
             )
         except errors.APIError as e:
-            if e.code != 429 or attempt == MAX_429_RETRIES:
+            if e.code not in RETRY_CODES or attempt == MAX_RETRIES:
                 raise
             sleep(min(2**attempt * 2, 60) + random.random())
 
