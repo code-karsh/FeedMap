@@ -34,13 +34,18 @@ def _trace(name: str, model: str, prompt: str):
     )
 
 
+def is_daily_quota(e: errors.APIError) -> bool:
+    """A per-day free-tier limit: waiting a few minutes will not help."""
+    return e.code == 429 and "PerDay" in str(e)
+
+
 def _call_with_retry(fn, sleep=time.sleep):
     """Run a Gemini call, backing off on rate limits and transient server errors."""
     for attempt in range(MAX_RETRIES + 1):
         try:
             return fn()
         except errors.APIError as e:
-            if e.code not in RETRY_CODES or attempt == MAX_RETRIES:
+            if e.code not in RETRY_CODES or is_daily_quota(e) or attempt == MAX_RETRIES:
                 raise
             sleep(min(2**attempt * 2, 120) + random.random())
 

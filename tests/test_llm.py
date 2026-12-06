@@ -41,3 +41,20 @@ def test_backoff_on_429():
     with patch.object(llm, "_gemini", return_value=SimpleNamespace(models=Models())):
         llm._call_with_backoff("m", "s", "p", sleep=lambda s: None)
     assert len(calls) == 3
+
+
+def test_daily_quota_is_not_retried():
+    err = errors.APIError(
+        429, {"error": {"message": "EmbedContentRequestsPerDayPerUserPerProjectPerModel"}}
+    )
+    calls = []
+
+    def boom():
+        calls.append(1)
+        raise err
+
+    try:
+        llm._call_with_retry(boom, sleep=lambda s: None)
+    except errors.APIError:
+        pass
+    assert len(calls) == 1 and llm.is_daily_quota(err)
