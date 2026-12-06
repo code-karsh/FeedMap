@@ -1,4 +1,4 @@
-"""Daily pipeline entry point: scrape, then classify new reviews."""
+"""Daily pipeline entry point: scrape, classify, embed, cluster into themes."""
 
 import os
 from datetime import datetime
@@ -6,7 +6,9 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 from pipeline.classify import classify_pending
+from pipeline.embed import embed_pending
 from pipeline.scraper import LANGS, default_since, scrape_app
+from pipeline.themes import rebuild_themes
 from supabase import Client, create_client
 
 
@@ -50,6 +52,8 @@ def main() -> None:
     print(f"Scraped: {total} reviews")
     limit = int(os.environ.get("CLASSIFY_LIMIT", "1000"))
     print(f"Classified: {classify_pending(db, limit)} reviews")
+    print(f"Embedded: {embed_pending(db)} reviews")
+    rebuild_themes(db)
 
 
 if __name__ == "__main__":
