@@ -1,10 +1,11 @@
-"""Daily pipeline entry point. Day 1: scrape and store reviews."""
+"""Daily pipeline entry point: scrape, then classify new reviews."""
 
 import os
 from datetime import datetime
 
 from dotenv import load_dotenv
 
+from pipeline.classify import classify_pending
 from pipeline.scraper import LANGS, default_since, scrape_app
 from supabase import Client, create_client
 
@@ -46,7 +47,9 @@ def main() -> None:
     load_dotenv()
     db = get_client()
     total = scrape_and_store(db)  # this read/write also keeps the free Supabase project awake
-    print(f"Done: {total} reviews")
+    print(f"Scraped: {total} reviews")
+    limit = int(os.environ.get("CLASSIFY_LIMIT", "1000"))
+    print(f"Classified: {classify_pending(db, limit)} reviews")
 
 
 if __name__ == "__main__":
