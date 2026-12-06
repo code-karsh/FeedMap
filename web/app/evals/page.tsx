@@ -5,6 +5,12 @@ import { LANGUAGE_LABELS } from "@/lib/types";
 
 export const revalidate = 3600;
 
+const LANGUAGE_ORDER = Object.keys(LANGUAGE_LABELS);
+const languageOrder = (lang: string) => {
+  const i = LANGUAGE_ORDER.indexOf(lang);
+  return i === -1 ? LANGUAGE_ORDER.length : i;
+};
+
 type Score = { n: number; macro_f1: number; accuracy: number };
 type Side = { overall: Score; by_language: Record<string, Score> };
 type Priced = { inr_each: number | null; inr_each_from_2027_01_01: number | null; items: number };
@@ -28,6 +34,9 @@ export default async function EvalsPage() {
   const draftClaims = sum("draft_claims");
   const draftSupported = sum("draft_supported");
   const finalClaims = sum("final_claims");
+  const rewriteClaims = sum("rewrite_claims");
+  const rewriteSupported = sum("rewrite_supported");
+  const rewrittenPrds = prd.filter((r) => Number((r.metrics as Record<string, number>).rewrite_claims ?? 0) > 0).length;
   const costRun = runs.find((r) => r.eval_name === "cost");
   const cost = costRun?.metrics as CostMetrics | undefined;
   const cls = classifier?.metrics as ClassifierMetrics | undefined;
@@ -36,7 +45,9 @@ export default async function EvalsPage() {
   const rows = withLayer
     ? [
         ["Overall", withLayer.overall, baseline?.overall] as const,
-        ...Object.entries(withLayer.by_language).map(
+        ...Object.entries(withLayer.by_language)
+          .sort(([a], [b]) => languageOrder(a) - languageOrder(b)) // "Other" last
+          .map(
           ([lang, v]) => [LANGUAGE_LABELS[lang] ?? lang, v, baseline?.by_language[lang]] as const,
         ),
       ]
@@ -110,18 +121,36 @@ export default async function EvalsPage() {
           writer&apos;s first draft; after is what survives the rewrite and drop steps.
         </p>
         {draftClaims > 0 ? (
-          <div className="grid max-w-xl grid-cols-3 gap-3">
-            {[
-              ["PRDs", String(prd.length)],
-              ["First draft supported", pct(draftSupported / draftClaims)],
-              ["Claims kept after verifier", `${finalClaims} of ${draftClaims}`],
-            ].map(([k, v]) => (
-              <div key={k} className="rounded-md border p-3">
-                <p className="text-xs text-muted-foreground">{k}</p>
-                <p className="text-xl font-semibold">{v}</p>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                ["PRDs", String(prd.length), ""],
+                [
+                  "First draft supported",
+                  pct(draftSupported / draftClaims),
+                  `${draftSupported} of ${draftClaims} claims`,
+                ],
+                [
+                  "After one rewrite",
+                  rewriteClaims > 0 ? pct(rewriteSupported / rewriteClaims) : "–",
+                  rewriteClaims > 0
+                    ? `${rewriteSupported} of ${rewriteClaims} claims, in ${rewrittenPrds} PRD${rewrittenPrds === 1 ? "" : "s"}`
+                    : "no PRD needed one",
+                ],
+                ["Claims kept in PRDs", String(finalClaims), "unsupported claims dropped"],
+              ].map(([k, v, sub]) => (
+                <div key={k} className="rounded-md border p-3">
+                  <p className="text-xs text-muted-foreground">{k}</p>
+                  <p className="text-xl font-semibold">{v}</p>
+                  {sub ? <p className="text-xs text-muted-foreground">{sub}</p> : null}
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              A rewrite writes the whole PRD again, so its claim count can differ from the first
+              draft&apos;s. Only claims the verifier accepts are kept.
+            </p>
+          </>
         ) : (
           <p className="rounded-md border p-4 text-sm text-muted-foreground">
             No PRDs have been written yet.
