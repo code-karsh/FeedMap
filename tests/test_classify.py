@@ -68,52 +68,67 @@ def test_baseline_payload_has_no_language_hint(monkeypatch):
     assert "lang_hint" not in gen.call_args.kwargs["prompt"]
 
 
-def test_reclassify_updates_only_changed_types(monkeypatch, tmp_path):
+def test_reclassify_updates_type_and_marks_everything_done(monkeypatch, tmp_path):
     from unittest.mock import MagicMock
 
     from pipeline import reclassify
+    from pipeline.classify import LABEL_VERSION
 
-
-    for name, f in (("BACKUP", "backup.json"), ("PROGRESS", "progress.txt")):
-        path = tmp_path / f
-        monkeypatch.setattr(reclassify, name, path)
+    monkeypatch.setattr(reclassify, "BACKUP", tmp_path / "backup.json")
     db = MagicMock()
     rows = [
         {"review_id": "a", "text": "t", "rating": 1, "type": "bug"},
         {"review_id": "b", "text": "t", "rating": 1, "type": "ux"},
         {"review_id": "c", "text": "t", "rating": 1, "type": "pricing"},
     ]
-    new = {"a": {"type": "service"}, "b": {"type": "ux"}, "c": {"type": "other"}}
+    new = {
+        "a": {"type": "service", "label_version": LABEL_VERSION},
+        "b": {"type": "ux", "label_version": LABEL_VERSION},
+        "c": {"type": "other", "label_version": None},  # Gemini failed: stays pending
+    }
     with (
-        patch.object(reclassify, "fetch_all", return_value=rows),
+        patch.object(reclassify, "pending_rows", return_value=rows),
         patch.object(reclassify, "classify_reviews", return_value=new),
     ):
         changes = reclassify.reclassify(db)
-    assert dict(changes) == {"bug -> service": 1}  # c's `other` is treated as a failed call
-    db.table().update.assert_called_once_with({"type": "service"})
+    assert dict(changes) == {"bug -> service": 1}
+    updates = [c.args[0] for c in db.table().update.call_args_list]
+    assert {"type": "service", "label_version": LABEL_VERSION} in updates
+    assert {"label_version": LABEL_VERSION} in updates  # b was already right: marked only
+    assert len(updates) == 2  # c is not marked, so the next run retries it
 
 
-def test_reclassify_resumes_after_saved_position(monkeypatch, tmp_path):
+def test_reclassify_keeps_the_original_type_in_the_backup(monkeypatch, tmp_path):
+    import json
     from unittest.mock import MagicMock
 
     from pipeline import reclassify
 
-    monkeypatch.setattr(reclassify, "BACKUP", tmp_path / "backup.json")
-    monkeypatch.setattr(reclassify, "PROGRESS", tmp_path / "progress.txt")
-    reclassify.PROGRESS.write_text("b")
-    rows = [{"review_id": i, "text": "t", "rating": 1, "type": "bug"} for i in "abc"]
-    seen = []
-
-    def fake(chunk):
-        seen.extend(r["review_id"] for r in chunk)
-        return {r["review_id"]: {"type": "bug"} for r in chunk}
-
+    backup = tmp_path / "backup.json"
+    backup.write_text(json.dumps({"a": "bug"}))
+    monkeypatch.setattr(reclassify, "BACKUP", backup)
+    rows = [{"review_id": "a", "text": "t", "rating": 1, "type": "service"}]
+    new = {"a": {"type": "service", "label_version": 2}}
     with (
-        patch.object(reclassify, "fetch_all", return_value=rows),
-        patch.object(reclassify, "classify_reviews", side_effect=fake),
+        patch.object(reclassify, "pending_rows", return_value=rows),
+        patch.object(reclassify, "classify_reviews", return_value=new),
     ):
         reclassify.reclassify(MagicMock())
-    assert seen == ["c"] and reclassify.PROGRESS.read_text() == "c"
+    assert json.loads(backup.read_text()) == {"a": "bug"}  # not overwritten with "service"
+
+
+def test_failed_classification_is_not_marked_done(monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL_FAST", "m")
+    with patch.object(classify, "generate_json", return_value=None):
+        stored = classify.classify_reviews(REVIEWS)
+    assert all(v["label_version"] is None for v in stored.values())
+
+
+def test_classified_reviews_carry_the_current_label_version(monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL_FAST", "m")
+    with patch.object(classify, "generate_json", return_value=Batch(results=[res("a")])):
+        stored = classify.classify_reviews(REVIEWS)
+    assert stored["a"]["label_version"] == classify.LABEL_VERSION
 
 
 def test_pending_stops_at_daily_quota():

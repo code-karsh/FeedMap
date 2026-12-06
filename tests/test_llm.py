@@ -109,3 +109,23 @@ def test_per_minute_429_still_backs_off_then_gives_up():
         pass
     assert len(calls) == llm.MAX_RETRIES + 1 and len(sleeps) == llm.MAX_RETRIES
     assert llm.stop_reason() is None  # a per-minute limit does not stop the run
+
+
+def test_call_counter_counts_every_request_including_retries():
+    llm.start_run()
+    err = errors.APIError(429, {"error": {"message": "RequestsPerMinute"}})
+    attempts = []
+
+    def flaky():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise err
+        return "ok"
+
+    assert llm._call_with_retry(flaky, sleep=lambda s: None, step="classify") == "ok"
+    llm._call_with_retry(lambda: "ok", step="embed")
+    assert llm.calls == {"classify": 3, "embed": 1}
+    assert llm.calls_failed == {"classify": 2}
+    assert llm.call_summary() == "classify 3 (2 failed), embed 1 = 4 requests"
+    llm.start_run()
+    assert llm.call_summary() == "none"

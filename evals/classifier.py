@@ -27,6 +27,7 @@ from sklearn.metrics import accuracy_score, f1_score
 
 from pipeline.classify import BATCH_SIZE, classify_reviews
 from pipeline.db import fetch_all
+from pipeline.llm import call_summary, start_run
 from pipeline.run_daily import get_client
 
 GOLD = Path(__file__).parent / "gold_set.csv"
@@ -95,6 +96,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     load_dotenv()
+    start_run()
     db = get_client()
     rows = load_gold(args.slice)
     add_ratings(db, rows)
@@ -127,6 +129,7 @@ def main(argv: list[str] | None = None) -> None:
         w, b = metrics("with_language_layer", group), metrics("english_only_baseline", group)
         print(f"{group:<14}{w['n']:>5}{w['macro_f1']:>12}{b['macro_f1']:>10}")
 
+    print(f"Gemini requests: {call_summary()}")
     RESULTS.mkdir(exist_ok=True)
     name = f"classifier_slice{args.slice}.json" if args.slice else "classifier.json"
     (RESULTS / name).write_text(

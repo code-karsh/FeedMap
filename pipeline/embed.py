@@ -21,7 +21,8 @@ def embed_texts(texts: list[str], model: str | None = None) -> list[list[float]]
             model=model,
             contents=texts,
             config=types.EmbedContentConfig(output_dimensionality=DIMS, task_type="CLUSTERING"),
-        )
+        ),
+        step="embed",
     )
     return [_normalize(e.values) for e in resp.embeddings]
 

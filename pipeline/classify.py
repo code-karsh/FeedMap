@@ -11,6 +11,9 @@ from pipeline.language import detect_script, tag_language
 from pipeline.llm import generate_json, is_daily_quota, stop_reason
 
 BATCH_SIZE = 30
+# Bump this when the label set or its definitions change. Reviews stored with an older
+# `label_version` (or none) are picked up by pipeline.reclassify. 2 = added `service`.
+LABEL_VERSION = 2
 
 Language = Literal["en", "hi_deva", "hi_latn", "hinglish", "other_indic", "other"]
 ReviewType = Literal["bug", "feature_request", "ux", "pricing", "service", "praise", "other"]
@@ -75,6 +78,7 @@ def _fallback(text: str, hint: str | None) -> dict:
         "type": "other",
         "severity": 1,
         "sentiment": "neutral",
+        "label_version": None,  # not really classified: stays eligible for reclassifying
     }
 
 
@@ -118,6 +122,7 @@ def classify_reviews(reviews: list[dict], baseline: bool = False, model: str | N
             "type": res.type,
             "severity": res.severity,
             "sentiment": res.sentiment,
+            "label_version": LABEL_VERSION,
         }
     return stored
 

@@ -4,6 +4,7 @@ import json
 import os
 import random
 import time
+from collections import Counter
 from contextlib import nullcontext
 
 from google import genai
@@ -46,16 +47,34 @@ class GeminiStopped(errors.APIError):
 _stop_reason: str | None = None
 _deadline: float | None = None
 
+# Real requests sent to Gemini this run, per step (a retry after a 429 counts again, because
+# Google counts it against the daily quota). `calls_failed` is the share that got an error.
+calls: Counter = Counter()
+calls_failed: Counter = Counter()
+
 
 def start_run(budget_seconds: float | None = None) -> None:
     """Reset the stop flag and start the run's time budget (None means no limit)."""
     global _stop_reason, _deadline
+    calls.clear()
+    calls_failed.clear()
     _stop_reason = None
     _deadline = time.monotonic() + budget_seconds if budget_seconds is not None else None
 
 
 def stop_reason() -> str | None:
     return _stop_reason
+
+
+def call_summary() -> str:
+    """e.g. 'classify 34 (2 failed), embed 9'. Compare with the 500-a-day free-tier limit."""
+    if not calls:
+        return "none"
+    parts = [
+        f"{step} {n}" + (f" ({calls_failed[step]} failed)" if calls_failed[step] else "")
+        for step, n in sorted(calls.items())
+    ]
+    return ", ".join(parts) + f" = {sum(calls.values())} requests"
 
 
 def is_daily_quota(e: errors.APIError) -> bool:
@@ -71,14 +90,16 @@ def _check_not_stopped() -> None:
         raise GeminiStopped(_stop_reason)
 
 
-def _call_with_retry(fn, sleep=time.sleep):
+def _call_with_retry(fn, sleep=time.sleep, step: str = "other"):
     """Run a Gemini call, backing off on rate limits and transient server errors."""
     global _stop_reason
     for attempt in range(MAX_RETRIES + 1):
         _check_not_stopped()
+        calls[step] += 1
         try:
             return fn()
         except errors.APIError as e:
+            calls_failed[step] += 1
             if is_daily_quota(e):
                 _stop_reason = "daily quota used up"
                 raise
@@ -87,7 +108,7 @@ def _call_with_retry(fn, sleep=time.sleep):
             sleep(min(2**attempt * 2, 120) + random.random())
 
 
-def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep):
+def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep, step: str = "other"):
     return _call_with_retry(
         lambda: _gemini().models.generate_content(
             model=model,
@@ -99,6 +120,7 @@ def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep):
             ),
         ),
         sleep,
+        step,
     )
 
 
@@ -108,7 +130,7 @@ def generate_json[T: BaseModel](
     """Return a validated `schema`, retrying once on invalid JSON. None if it still fails."""
     for _ in range(2):
         with _trace(name, model, prompt) as span:
-            resp = _call_with_backoff(model, system, prompt, sleep)
+            resp = _call_with_backoff(model, system, prompt, sleep, name)
             text = resp.text or ""
             usage = getattr(resp, "usage_metadata", None)
             if span is not None and hasattr(span, "update"):
@@ -116,7 +138,9 @@ def generate_json[T: BaseModel](
                     output=text,
                     usage_details={
                         "input": getattr(usage, "prompt_token_count", 0) or 0,
-                        "output": getattr(usage, "candidates_token_count", 0) or 0,
+                        # Thinking tokens are billed as output, so count them too.
+                        "output": (getattr(usage, "candidates_token_count", 0) or 0)
+                        + (getattr(usage, "thoughts_token_count", 0) or 0),
                     },
                 )
         try:

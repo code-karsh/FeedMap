@@ -1,0 +1,68 @@
+{
+  "metrics": {
+    "label": "estimated cost on the paid tier",
+    "usd_inr": 93.1,
+    "classification": {
+      "calls": 388,
+      "tokens_in": 867272,
+      "tokens_out": 1097945,
+      "reviews": 11393,
+      "inr_per_1000_reviews": 24.56
+    },
+    "embedding": {
+      "avg_tokens_per_review": 32.0,
+      "share_of_reviews_embedded": 0.26,
+      "inr_per_1000_reviews": 0.12,
+      "note": "estimated from text length, not measured"
+    },
+    "prd": {
+      "calls": 5,
+      "tokens_in": 31442,
+      "tokens_out": 9151,
+      "reviews": 42,
+      "items": 2,
+      "inr_each": 2.7,
+      "inr_each_from_2027_01_01": 5.39
+    },
+    "theme_naming": {
+      "calls": 8,
+      "tokens_in": 4143,
+      "tokens_out": 345,
+      "reviews": 119,
+      "items": 8,
+      "inr_each": 0.05,
+      "inr_each_from_2027_01_01": 0.1
+    },
+    "headline_inr_per_1000_reviews": 24.68
+  },
+  "config": {
+    "models": {
+      "fast": "gemini-3.5-flash-lite",
+      "smart": "gemini-3.8-flash",
+      "embed": "gemini-embedding-001"
+    },
+    "prices_usd_per_1m": {
+      "gemini-3.5-flash-lite": [
+        0.3,
+        2.5
+      ],
+      "gemini-3.8-flash": [
+        0.75,
+        3.75
+      ],
+      "gemini-embedding-001": [
+        0.15,
+        0.0
+      ]
+    },
+    "prices_from_2027_01_01": {
+      "gemini-3.8-flash": [
+        1.5,
+        7.5
+      ]
+    },
+    "prices_source": "https://aistudio.google.com/docs/pricing (Standard, paid tier), read 2026-12-07",
+    "days": 7,
+    "date": "2026-12-06T19:33:04+00:00"
+  }
+}

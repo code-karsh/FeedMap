@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 
 from pipeline.classify import classify_pending
 from pipeline.embed import DAILY_CAP, embed_pending
-from pipeline.llm import start_run, stop_reason
+from pipeline.llm import call_summary, start_run, stop_reason
 from pipeline.match import rebuild_matches
 from pipeline.prds import build_prds, count_pending_prds
 from pipeline.scraper import LANGS, default_since, scrape_app
@@ -105,6 +105,7 @@ def main() -> None:
     stage("PRDs")
     print(f"PRDs written: {build_prds(db, limit=prd_cap)}")
     stage("done")
+    print(f"Gemini requests: {call_summary()} (free tier: 500 a day per model)")
     log_backlog(db)
 
 
