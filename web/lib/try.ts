@@ -2,7 +2,7 @@ export const MAX_REVIEWS = 30;
 export const MAX_CHARS = 1000;
 export const DAILY_LIMIT = 5;
 
-const TYPES = ["bug", "feature_request", "ux", "pricing", "praise", "other"];
+const TYPES = ["bug", "feature_request", "ux", "pricing", "service", "praise", "other"];
 const LANGS = ["en", "hi_deva", "hi_latn", "hinglish", "other_indic", "other"];
 const SENTIMENTS = ["positive", "neutral", "negative"];
 
@@ -22,7 +22,7 @@ For each review return:
 - id: the same number you were given
 - language: one of en, hi_deva, hi_latn (romanized Hindi, almost no English), hinglish (Hindi and English mixed), other_indic, other.
 - gloss_en: a faithful English translation (keep app names). Copy the text if already English.
-- type: bug (something broken or failing), feature_request, ux (hard to use, confusing, slow UI), pricing (fees, charges, offers, refunds money), praise (only positive), other.
+- type: bug (the app itself is broken or failing), feature_request, ux (hard to use, confusing, slow UI), pricing (fees, charges, offers), service (the real-world operation failed: late or missing orders, delivery partner behaviour, refunds, support not responding, food quality), praise (only positive), other.
 - severity: 1 minor annoyance, 2 hurts usage, 3 blocks use or loses money. Praise is 1.
 - sentiment: positive, neutral or negative.
 

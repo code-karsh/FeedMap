@@ -1,0 +1,88 @@
+{
+  "metrics": {
+    "with_language_layer": {
+      "overall": {
+        "n": 228,
+        "macro_f1": 0.81,
+        "accuracy": 0.864
+      },
+      "by_language": {
+        "en": {
+          "n": 71,
+          "macro_f1": 0.772,
+          "accuracy": 0.93
+        },
+        "hi_deva": {
+          "n": 42,
+          "macro_f1": 0.905,
+          "accuracy": 0.905
+        },
+        "hi_latn": {
+          "n": 59,
+          "macro_f1": 0.696,
+          "accuracy": 0.814
+        },
+        "hinglish": {
+          "n": 21,
+          "macro_f1": 0.633,
+          "accuracy": 0.762
+        },
+        "other": {
+          "n": 2,
+          "macro_f1": 0.333,
+          "accuracy": 0.5
+        },
+        "other_indic": {
+          "n": 33,
+          "macro_f1": 0.679,
+          "accuracy": 0.848
+        }
+      }
+    },
+    "english_only_baseline": {
+      "overall": {
+        "n": 228,
+        "macro_f1": 0.773,
+        "accuracy": 0.842
+      },
+      "by_language": {
+        "en": {
+          "n": 71,
+          "macro_f1": 0.814,
+          "accuracy": 0.887
+        },
+        "hi_deva": {
+          "n": 42,
+          "macro_f1": 0.855,
+          "accuracy": 0.857
+        },
+        "hi_latn": {
+          "n": 59,
+          "macro_f1": 0.629,
+          "accuracy": 0.797
+        },
+        "hinglish": {
+          "n": 21,
+          "macro_f1": 0.696,
+          "accuracy": 0.81
+        },
+        "other": {
+          "n": 2,
+          "macro_f1": 0.333,
+          "accuracy": 0.5
+        },
+        "other_indic": {
+          "n": 33,
+          "macro_f1": 0.692,
+          "accuracy": 0.848
+        }
+      }
+    }
+  },
+  "config": {
+    "model": "gemini-3.5-flash-lite",
+    "gold_reviews": 228,
+    "slice": null,
+    "date": "2026-12-06T18:14:23+00:00"
+  }
+}

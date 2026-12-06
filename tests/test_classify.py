@@ -55,3 +55,14 @@ def test_pending_skips_chunk_when_gemini_down():
     with patch.object(classify, "classify_reviews", side_effect=err):
         assert classify.classify_pending(db) == 0
     db.table().upsert.assert_not_called()
+
+
+def test_service_type_is_valid():
+    assert res("a", type="service").type == "service"
+
+
+def test_baseline_payload_has_no_language_hint(monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL_FAST", "m")
+    with patch.object(classify, "generate_json", return_value=None) as gen:
+        classify.classify_reviews(REVIEWS, baseline=True)
+    assert "lang_hint" not in gen.call_args.kwargs["prompt"]

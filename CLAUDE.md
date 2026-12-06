@@ -63,7 +63,7 @@ supabase/        # SQL migrations
 
 - **Language tags:** `en`, `hi_deva` (Hindi in Devanagari), `hi_latn` (romanized Hindi), `hinglish` (code-mixed), `other_indic`, `other`. Use cheap rules first (script detection), call Gemini only for unclear cases.
 - **Never overwrite original review text.** The gloss goes in `gloss_en`.
-- **Types:** `bug`, `feature_request`, `ux`, `pricing`, `praise`, `other`. All LLM outputs are structured JSON validated with Pydantic. Retry once on invalid JSON, then mark the review as `other`.
+- **Types:** `bug`, `feature_request`, `ux`, `pricing`, `service`, `praise`, `other`. All LLM outputs are structured JSON validated with Pydantic. Retry once on invalid JSON, then mark the review as `other`.
 - **Priority score** (show this formula on the website):
   `0.40 * volume_norm + 0.25 * growth_norm + 0.20 * (5 - avg_rating) / 4 + 0.15 * severity_norm`
 - **PRDs:** top 3 themes per app. Sections: problem, evidence, users affected, proposed fix, success metric. Every claim must cite 1 or more review IDs. The verifier checks each claim against its cited reviews and sends unsupported claims back for one rewrite. Claims still unsupported after that are dropped.
@@ -146,3 +146,5 @@ cd web && npm install && npm run dev # website locally
 - Scraper fetches `en` and `hi` reviews (country `in`). First run: last 90 days, max 3,000 per app and language. No reviewer names are stored.
 - Embeddings are 768-dimensional.
 - Gold set: ~230 reviews sampled per language group (en, hinglish, hi_latn, hi_deva, other_indic), at least 40% non-praise, template in `evals/gold_template.csv` with no model predictions. Utkarsh labels it and saves it as `evals/gold_set.csv`. Groups are chosen using the pipeline's own language tags, so reviews it mis-tagged are under-sampled; report this on the Evals page.
+- Added review type `service` (real-world operation failed: late or missing orders, delivery partner behaviour, refunds, support not responding, food quality). `bug` now means the app itself is broken; refunds are `service`, `pricing` is fees, charges and offers. The gold set was labelled with this type. Migration 003 widens the check constraint; old reviews keep their type until reclassified.
+- Eval baseline gets no `lang_hint` in its payload, so it is a real English-only prompt.

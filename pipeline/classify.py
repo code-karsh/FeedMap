@@ -13,7 +13,7 @@ from pipeline.llm import generate_json
 BATCH_SIZE = 30
 
 Language = Literal["en", "hi_deva", "hi_latn", "hinglish", "other_indic", "other"]
-ReviewType = Literal["bug", "feature_request", "ux", "pricing", "praise", "other"]
+ReviewType = Literal["bug", "feature_request", "ux", "pricing", "service", "praise", "other"]
 Sentiment = Literal["positive", "neutral", "negative"]
 
 SYSTEM = """You analyse Google Play reviews of Indian apps. Reviews may be English, Hindi in \
@@ -25,8 +25,10 @@ For each review return:
 - language: one of en, hi_deva, hi_latn (romanized Hindi, almost no English), hinglish \
 (Hindi and English mixed), other_indic, other. If lang_hint is not null, copy it.
 - gloss_en: a faithful English translation (keep app names). Copy the text if already English.
-- type: bug (something broken or failing), feature_request, ux (hard to use, confusing, slow \
-UI), pricing (fees, charges, offers, refunds money), praise (only positive), other.
+- type: bug (the app itself is broken or failing), feature_request, ux (hard to use, confusing, \
+slow UI), pricing (fees, charges, offers), service (the real-world operation failed: late or \
+missing orders, delivery partner behaviour, refunds, support not responding, food quality), \
+praise (only positive), other.
 - severity: 1 minor annoyance, 2 hurts usage, 3 blocks use or loses money. Praise is 1.
 - sentiment: positive, neutral or negative.
 
@@ -35,7 +37,7 @@ Return JSON: {"results": [{"id": ..., "language": ..., "gloss_en": ..., "type": 
 
 # English-first prompt, used only as the eval baseline: no language handling at all.
 BASELINE_SYSTEM = """You classify app reviews written in English. For each review return its \
-type: bug, feature_request, ux, pricing, praise or other; severity 1 to 3; and sentiment \
+type: bug, feature_request, ux, pricing, service, praise or other; severity 1 to 3; and sentiment \
 (positive, neutral, negative). Return JSON: {"results": [{"id": ..., "type": ..., \
 "severity": ..., "sentiment": ...}]}. One result per review."""
 
@@ -86,6 +88,8 @@ def classify_reviews(reviews: list[dict], baseline: bool = False, model: str | N
         for r in reviews
     ]
     if baseline:
+        for item in payload:
+            del item["lang_hint"]  # the baseline gets no language layer at all
         out = generate_json(
             BaselineBatch, name="classify-baseline", model=model, system=BASELINE_SYSTEM,
             prompt=json.dumps(payload, ensure_ascii=False),
