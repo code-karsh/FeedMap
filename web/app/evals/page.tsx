@@ -5,7 +5,9 @@ import { LANGUAGE_LABELS } from "@/lib/types";
 
 export const revalidate = 3600;
 
-type LangRow = { multilingual?: number; baseline?: number; n?: number };
+type Score = { n: number; macro_f1: number; accuracy: number };
+type Side = { overall: Score; by_language: Record<string, Score> };
+type ClassifierMetrics = { with_language_layer: Side; english_only_baseline: Side };
 
 export default async function EvalsPage() {
   const runs = await getEvalRuns();
@@ -16,7 +18,17 @@ export default async function EvalsPage() {
   const draftClaims = sum("draft_claims");
   const draftSupported = sum("draft_supported");
   const finalClaims = sum("final_claims");
-  const byLang = (classifier?.metrics as { by_language?: Record<string, LangRow> } | undefined)?.by_language;
+  const cls = classifier?.metrics as ClassifierMetrics | undefined;
+  const withLayer = cls?.with_language_layer;
+  const baseline = cls?.english_only_baseline;
+  const rows = withLayer
+    ? [
+        ["Overall", withLayer.overall, baseline?.overall] as const,
+        ...Object.entries(withLayer.by_language).map(
+          ([lang, v]) => [LANGUAGE_LABELS[lang] ?? lang, v, baseline?.by_language[lang]] as const,
+        ),
+      ]
+    : [];
 
   return (
     <div className="space-y-10">
@@ -30,30 +42,48 @@ export default async function EvalsPage() {
       <section className="space-y-2">
         <h2 className="text-lg font-medium">Classifier: macro F1 by language</h2>
         <p className="text-sm text-muted-foreground">
-          Measured on a hand-labelled gold set. The multilingual prompt (original text plus English
-          gloss) is compared with an English-only baseline prompt.
+          Measured on a hand-labelled gold set of {withLayer?.overall.n ?? "–"} reviews. The language
+          layer (script rules, a language hint, an English gloss and Hinglish-aware instructions) is
+          compared with an English-only baseline prompt that gets no language help.
         </p>
-        {byLang ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Language</TableHead>
-                <TableHead className="text-right">Reviews</TableHead>
-                <TableHead className="text-right">Multilingual F1</TableHead>
-                <TableHead className="text-right">English-only baseline F1</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {Object.entries(byLang).map(([lang, v]) => (
-                <TableRow key={lang}>
-                  <TableCell>{LANGUAGE_LABELS[lang] ?? lang}</TableCell>
-                  <TableCell className="text-right">{v.n ?? "–"}</TableCell>
-                  <TableCell className="text-right">{v.multilingual?.toFixed(2) ?? "–"}</TableCell>
-                  <TableCell className="text-right">{v.baseline?.toFixed(2) ?? "–"}</TableCell>
+        {withLayer ? (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Language</TableHead>
+                  <TableHead className="text-right">Reviews</TableHead>
+                  <TableHead className="text-right">With language layer</TableHead>
+                  <TableHead className="text-right">English-only baseline</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {rows.map(([label, w, b]) => (
+                  <TableRow key={label}>
+                    <TableCell>{label}</TableCell>
+                    <TableCell className="text-right">{w.n}</TableCell>
+                    <TableCell className="text-right">{w.macro_f1.toFixed(2)}</TableCell>
+                    <TableCell className="text-right">{b?.macro_f1.toFixed(2) ?? "–"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+              <li>
+                The layer helps most on Hindi in Devanagari and romanized Hindi. The baseline is ahead
+                on English and Hinglish, and the groups are small, so those gaps may be noise.
+              </li>
+              <li>
+                Macro F1 averages over the types that appear in the gold labels of each row. There are
+                no confidence intervals.
+              </li>
+              <li>
+                Reviews were sampled per language using the pipeline&apos;s own language tags, so
+                reviews it mis-tagged are under-sampled. Groups with very few reviews (such as
+                &quot;Other&quot;) are not meaningful.
+              </li>
+            </ul>
+          </>
         ) : (
           <p className="rounded-md border p-4 text-sm text-muted-foreground">
             Not run yet. It needs the hand-labelled gold set.
