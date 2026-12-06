@@ -42,7 +42,7 @@ web/             # Next.js app
 supabase/        # SQL migrations
 .github/workflows/
   daily.yml      # cron pipeline
-  ci.yml         # tests + 50-review eval slice on every PR
+  ci.yml         # tests on every PR + 50-review eval slice when pipeline/ or evals/ change
 ```
 
 ## Apps (verify package IDs on the Play Store before first scrape)
@@ -148,3 +148,4 @@ cd web && npm install && npm run dev # website locally
 - Gold set: ~230 reviews sampled per language group (en, hinglish, hi_latn, hi_deva, other_indic), at least 40% non-praise, template in `evals/gold_template.csv` with no model predictions. Utkarsh labels it and saves it as `evals/gold_set.csv`. Groups are chosen using the pipeline's own language tags, so reviews it mis-tagged are under-sampled; report this on the Evals page.
 - Added review type `service` (real-world operation failed: late or missing orders, delivery partner behaviour, refunds, support not responding, food quality). `bug` now means the app itself is broken; refunds are `service`, `pricing` is fees, charges and offers. The gold set was labelled with this type. Migration 003 widens the check constraint; old reviews keep their type until reclassified.
 - Eval baseline gets no `lang_hint` in its payload, so it is a real English-only prompt.
+- CI runs the 50-review classifier eval slice only when `pipeline/` or `evals/` change (not on every PR), with an overall macro F1 floor of 0.6. A Gemini 429 makes that job warn and skip instead of failing.

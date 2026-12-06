@@ -7,6 +7,7 @@ language layer.
 Usage:
   uv run python -m evals.classifier             # full gold set, saves JSON + eval_runs row
   uv run python -m evals.classifier --slice 50  # fixed 50-review slice (used by CI), JSON only
+  --min-f1 0.6 fails below a floor; --skip-on-quota turns a Gemini 429 into a warning (CI)
 
 Macro F1 is averaged over the types that appear in the gold labels of that group, so a type
 nobody labelled in a group does not count as a 0.
@@ -21,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
+from google.genai import errors
 from sklearn.metrics import accuracy_score, f1_score
 
 from pipeline.classify import BATCH_SIZE, classify_reviews
@@ -79,14 +81,18 @@ def evaluate(rows: list[dict], preds: dict[str, str]) -> dict:
     return out
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--slice", type=int, default=None, help="evaluate a fixed N-review slice")
     parser.add_argument(
         "--min-f1", type=float, default=None,
         help="exit with an error if overall macro F1 with the language layer is below this",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--skip-on-quota", action="store_true",
+        help="on a Gemini quota or rate-limit error, print a warning and exit 0 (for CI)",
+    )
+    args = parser.parse_args(argv)
 
     load_dotenv()
     db = get_client()
@@ -94,10 +100,17 @@ def main() -> None:
     add_ratings(db, rows)
 
     model = os.environ["GEMINI_MODEL_FAST"]
-    result = {
-        "with_language_layer": evaluate(rows, predict(rows, baseline=False)),
-        "english_only_baseline": evaluate(rows, predict(rows, baseline=True)),
-    }
+    try:
+        result = {
+            "with_language_layer": evaluate(rows, predict(rows, baseline=False)),
+            "english_only_baseline": evaluate(rows, predict(rows, baseline=True)),
+        }
+    except errors.APIError as e:
+        if args.skip_on_quota and e.code == 429:
+            # GitHub turns this line into a warning annotation on the run.
+            print(f"::warning title=Classifier eval skipped::Gemini quota or rate limit (429): {e}")
+            return
+        raise
     config = {
         "model": model,
         "gold_reviews": len(rows),
