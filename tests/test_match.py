@@ -10,6 +10,20 @@ def test_pair_matches_one_to_one():
     assert sorted(got) == [(1, 11), (2, 10)]  # theme 3 has no counterpart
 
 
+def _unit(deg: float) -> np.ndarray:
+    return np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg))])
+
+
+def test_pair_matches_maximizes_total_not_greedy():
+    # Cosines: a1-b10 0.90 (the single best pair), a1-b11 0.89, a2-b10 0.88, a2-b11 0.15.
+    # Greedy takes (a1, b10) and then (a2, b11) is too weak, so it returns one match.
+    # The best total is (a1, b11) + (a2, b10) = 1.77, so both themes should match.
+    a = {1: _unit(0), 2: _unit(54.2)}
+    b = {10: _unit(25.8), 11: _unit(-27.1)}
+    got = {(x, y) for x, y, _ in pair_matches(a, b)}
+    assert got == {(1, 11), (2, 10)}
+
+
 def test_pair_matches_centering_separates_look_alike_themes():
     # Every vector shares a big common part, so raw cosine is ~0.99 for all of them.
     common = np.array([10.0, 0.0, 0.0])

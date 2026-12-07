@@ -1,8 +1,9 @@
 """Match same-topic themes across the two apps of a pair (for the compare page)."""
 
 import numpy as np
+from scipy.optimize import linear_sum_assignment
 
-from pipeline.cluster import match_clusters
+from pipeline.cluster import _cos
 from pipeline.db import fetch_all, from_vector
 
 MATCH_MIN_SIMILARITY = 0.75
@@ -54,12 +55,18 @@ def pair_matches(
     if center is not None:
         a = {k: v - center for k, v in a.items()}
         b = {k: v - center for k, v in b.items()}
-    found = match_clusters(a, b, MATCH_MIN_SIMILARITY)
-    out = []
-    for ta, tb in found.items():
-        if tb is not None:
-            sim = float(a[ta] @ b[tb] / (np.linalg.norm(a[ta]) * np.linalg.norm(b[tb])))
-            out.append((ta, tb, sim))
+    if not a or not b:
+        return []
+    ids_a, ids_b = list(a), list(b)
+    sims = np.array([[_cos(a[x], b[y]) for y in ids_b] for x in ids_a])
+    # Hungarian algorithm: the one-to-one pairing with the highest total similarity.
+    # (Greedy best-first can take a slightly better pair that wrecks two better ones.)
+    rows, cols = linear_sum_assignment(sims, maximize=True)
+    out = [
+        (ids_a[i], ids_b[j], float(sims[i, j]))
+        for i, j in zip(rows, cols, strict=True)
+        if sims[i, j] >= MATCH_MIN_SIMILARITY
+    ]
     return sorted(out, key=lambda m: -m[2])
 
 
