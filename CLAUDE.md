@@ -104,7 +104,7 @@ TURNSTILE_SECRET_KEY=
 ADMIN_TOKEN=
 ```
 
-Optional pipeline limits (defaults in `pipeline/run_daily.py`): `CLASSIFY_LIMIT`, `EMBED_LIMIT`, `PRD_LIMIT`, `RUN_BUDGET_MINUTES`.
+Optional pipeline limits (defaults in `pipeline/run_daily.py`): `CLASSIFY_LIMIT`, `EMBED_LIMIT`, `PRD_LIMIT`, `RUN_BUDGET_MINUTES`. Optional matching flag: `MATCH_SAME_TYPE` (off by default).
 
 Keep `.env.example` in sync with this list.
 
@@ -158,4 +158,4 @@ cd web && npm install && npm run dev # website locally
 - Cost eval (`evals/cost.py`): "estimated cost on the paid tier", rupees per 1,000 reviews = classification (measured from Langfuse tokens) + embedding (estimated from text length). Paid list prices from aistudio.google.com/docs/pricing, USD to INR 93.10 (6 Dec 2026). The smart model price doubles on 1 Jan 2027. Langfuse is read through the v2 observations API.
 - Growth and the weekly chart only use an app's fully scraped history. The scraper keeps the newest reviews up to a cap, so busy apps reach back only 1 to 2 weeks and older reviews are sparse. `coverage_start` (pipeline/priority.py) walks back week by week until a week has under 25% of the latest week; it is saved in `apps.history_start` (migration 005). Growth is None (and counts 0 in the priority score, formula unchanged) until there are 28 days of full history; the chart leaves out earlier weeks.
 - Cross-app theme matching (`pipeline/match.py`) subtracts the mean embedding of all embedded reviews in the app pair before comparing theme centroids. Raw centroid cosine was 0.82 to 0.98 for every theme pair, so the 0.75 threshold matched unrelated themes. The threshold stays 0.75, now on centred vectors. `rebuild_matches` clears all old matches of the pair first.
-- Cross-app matching only pairs themes with the same dominant review type (most common `type` among the theme's reviews; a theme with no type never matches). Types are read at rebuild time, so matches can change while reclassify is still relabelling reviews.
+- Cross-app matching uses optimal one-to-one assignment (Hungarian, scipy) on centred centroids. An optional same-dominant-review-type rule exists behind `MATCH_SAME_TYPE=1` and is OFF by default: with the current partial types it left one match and re-paired Swiggy's 'Delivery Delays' with Zomato's refund theme. Retest on the final types after `rebuild_themes` (8 Dec), compare matches with and without the rule, then decide.

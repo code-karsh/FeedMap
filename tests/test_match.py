@@ -1,6 +1,6 @@
 import numpy as np
 
-from pipeline.match import pair_matches
+from pipeline.match import match_same_type_default, pair_matches
 
 
 def test_pair_matches_one_to_one():
@@ -44,3 +44,12 @@ def test_pair_matches_centering_separates_look_alike_themes():
     got = pair_matches(a, b, center=common)
     assert [(x, y) for x, y, _ in got] == [(1, 11)]
     assert pair_matches(a, {10: b[10]}, center=common) == []
+
+
+def test_same_type_rule_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("MATCH_SAME_TYPE", raising=False)
+    assert match_same_type_default() is False
+    monkeypatch.setenv("MATCH_SAME_TYPE", "1")
+    assert match_same_type_default() is True
+    monkeypatch.setenv("MATCH_SAME_TYPE", "0")
+    assert match_same_type_default() is False

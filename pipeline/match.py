@@ -1,5 +1,6 @@
 """Match same-topic themes across the two apps of a pair (for the compare page)."""
 
+import os
 from collections import Counter
 
 import numpy as np
@@ -100,24 +101,38 @@ def pair_matches(
     return sorted(out, key=lambda m: -m[2])
 
 
-def rebuild_matches(db) -> int:
+def match_same_type_default() -> bool:
+    """Same-type rule switch: env MATCH_SAME_TYPE=1 turns it on. Off by default."""
+    return os.environ.get("MATCH_SAME_TYPE", "").strip().lower() in ("1", "true", "yes")
+
+
+def compute_matches(db, same_type: bool) -> list[tuple[list[int], list[tuple[int, int, float]]]]:
+    """For each app pair: (its theme ids, its matches). Reads only, writes nothing."""
     apps = db.table("apps").select("id,pair_id").execute().data
-    total = 0
+    out = []
     for pair_id in sorted({a["pair_id"] for a in apps}):
         ids = [a["id"] for a in apps if a["pair_id"] == pair_id]
         if len(ids) != 2:
             continue
+        types = {**theme_types(db, ids[0]), **theme_types(db, ids[1])} if same_type else None
         matches = pair_matches(
-            theme_centroids(db, ids[0]),
-            theme_centroids(db, ids[1]),
-            pair_mean(db, ids),
-            {**theme_types(db, ids[0]), **theme_types(db, ids[1])},
+            theme_centroids(db, ids[0]), theme_centroids(db, ids[1]), pair_mean(db, ids), types
         )
-        # Clear every old match of this pair's themes, so a match that no longer holds goes away.
-        pair_theme_ids = [
+        theme_ids = [
             t["id"] for t in db.table("themes").select("id").in_("app_id", ids).execute().data
         ]
-        for theme_id in pair_theme_ids:
+        out.append((theme_ids, matches))
+    return out
+
+
+def rebuild_matches(db, same_type: bool | None = None) -> int:
+    """Recompute and store the matches. `same_type` None means use MATCH_SAME_TYPE (off)."""
+    if same_type is None:
+        same_type = match_same_type_default()
+    total = 0
+    for theme_ids, matches in compute_matches(db, same_type):
+        # Clear every old match of this pair's themes, so a match that no longer holds goes away.
+        for theme_id in theme_ids:
             db.table("theme_matches").delete().or_(
                 f"theme_a.eq.{theme_id},theme_b.eq.{theme_id}"
             ).execute()
