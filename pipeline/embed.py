@@ -34,15 +34,22 @@ def _normalize(v: list[float]) -> list[float]:
 
 
 def embed_pending(db, limit: int = DAILY_CAP) -> int:
-    """Embed newest non-praise reviews first. Praise is never clustered, so it is skipped."""
+    """Embed non-praise reviews, non-English first and newest first within each group.
+
+    Praise is never clustered, so it is skipped. Non-English reviews go first because they are
+    the minority and would otherwise wait behind thousands of English ones, leaving themes (and
+    PRD evidence) English-only.
+    """
     rows = fetch_all(
         lambda: db.table("reviews")
-        .select("review_id,app_id,text,rating,review_date,gloss_en")
+        .select("review_id,app_id,text,rating,review_date,gloss_en,language")
         .is_("embedding", "null")
         .not_.is_("gloss_en", "null")
         .neq("type", "praise")
         .order("review_date", desc=True)
-    )[:limit]
+    )
+    rows.sort(key=lambda r: r.get("language") == "en")  # stable: False (non-English) first
+    rows = rows[:limit]
     done = 0
     for i in range(0, len(rows), BATCH):
         chunk = rows[i : i + BATCH]

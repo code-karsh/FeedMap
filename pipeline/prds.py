@@ -9,12 +9,14 @@ from google.genai import errors
 from pipeline.db import fetch_all, from_vector
 from pipeline.graph import run_theme
 from pipeline.llm import is_daily_quota, stop_reason
-from pipeline.prd import render_markdown
+from pipeline.prd import COVERAGE_GROUPS, render_markdown
 from pipeline.themes import PLACEHOLDER
 from pipeline.tickets import draft_ticket
 
 TOP_THEMES = 3
 SAMPLE = 25
+PER_LANGUAGE = 3  # slots reserved per non-English group, if it has relevant reviews
+RELEVANT_PERCENTILE = 75  # "close" = nearer the theme centre than this % of its reviews
 
 
 def top_themes(db, app_id: int) -> list[dict]:
@@ -33,10 +35,16 @@ def top_themes(db, app_id: int) -> list[dict]:
 
 
 def sample_reviews(db, theme_id: int, n: int = SAMPLE) -> list[dict]:
-    """The n reviews closest to the theme's centroid."""
+    """About n reviews of the theme, nearest the centroid, with room for every language group.
+
+    Each non-English group (Hinglish, romanized Hindi, Devanagari, other Indic) gets up to
+    PER_LANGUAGE slots, but only for reviews that are `close` to the theme (nearer the centroid
+    than RELEVANT_PERCENTILE percent of its members). A far-off review never takes a slot, so
+    language coverage does not cost relevance. Each row carries `language` and `close`.
+    """
     rows = fetch_all(
         lambda: db.table("reviews")
-        .select("review_id,text,gloss_en,rating,app_version,embedding")
+        .select("review_id,text,gloss_en,rating,app_version,language,embedding")
         .eq("theme_id", theme_id)
         .not_.is_("embedding", "null")
         .order("review_id")
@@ -44,8 +52,20 @@ def sample_reviews(db, theme_id: int, n: int = SAMPLE) -> list[dict]:
     if not rows:
         return []
     X = np.array([from_vector(r["embedding"]) for r in rows])
-    order = np.argsort(np.linalg.norm(X - X.mean(axis=0), axis=1))[:n]
-    return [{k: v for k, v in rows[i].items() if k != "embedding"} for i in order]
+    dist = np.linalg.norm(X - X.mean(axis=0), axis=1)
+    cutoff = np.percentile(dist, RELEVANT_PERCENTILE)
+    order = [int(i) for i in np.argsort(dist)]
+
+    chosen: list[int] = []
+    for group in COVERAGE_GROUPS[1:]:  # non-English groups
+        close = [i for i in order if rows[i].get("language") == group and dist[i] <= cutoff]
+        chosen += close[:PER_LANGUAGE]
+    chosen += [i for i in order if i not in chosen][: max(0, n - len(chosen))]
+    chosen.sort(key=lambda i: dist[i])
+    return [
+        {k: v for k, v in rows[i].items() if k != "embedding"} | {"close": bool(dist[i] <= cutoff)}
+        for i in chosen
+    ]
 
 
 def save_prd(db, theme: dict, result: dict) -> int:
@@ -56,7 +76,7 @@ def save_prd(db, theme: dict, result: dict) -> int:
     draft_total = result["draft_total"]
     row = {
         "theme_id": theme["id"],
-        "markdown": render_markdown(theme, sections),
+        "markdown": render_markdown(theme, sections, result.get("coverage")),
         "claims": claims,
         # Share of the first draft's claims the verifier accepted (before any fixing).
         "faithfulness": result["draft_supported"] / draft_total if draft_total else None,
@@ -82,6 +102,9 @@ def log_faithfulness(db, theme: dict, result: dict) -> None:
                 "rewrite_claims": result.get("rewrite_total"),
                 "rewrite_supported": result.get("rewrite_supported"),
                 "final_claims": kept,
+                # Language groups with a relevant review in the sample, the ones the PRD
+                # cites, and the gaps (no supported citation; never forced).
+                "language_coverage": result.get("coverage"),
             },
             "config": {"model": os.environ.get("GEMINI_MODEL_SMART"), "sample": SAMPLE},
         }
