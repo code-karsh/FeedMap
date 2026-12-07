@@ -24,6 +24,17 @@ def test_pair_matches_maximizes_total_not_greedy():
     assert got == {(1, 11), (2, 10)}
 
 
+def test_pair_matches_only_pairs_same_dominant_type():
+    a = {1: np.array([1.0, 0.0]), 2: np.array([0.0, 1.0])}
+    b = {10: np.array([1.0, 0.05]), 11: np.array([0.0, 1.0])}
+    assert {(x, y) for x, y, _ in pair_matches(a, b)} == {(1, 10), (2, 11)}
+    types = {1: "bug", 2: "service", 10: "service", 11: "service"}
+    # Theme 1 (bug) has no bug partner, so only the service pair is kept.
+    assert {(x, y) for x, y, _ in pair_matches(a, b, types=types)} == {(2, 11)}
+    # A theme with no known type never matches.
+    assert pair_matches(a, b, types={}) == []
+
+
 def test_pair_matches_centering_separates_look_alike_themes():
     # Every vector shares a big common part, so raw cosine is ~0.99 for all of them.
     common = np.array([10.0, 0.0, 0.0])

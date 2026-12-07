@@ -1,5 +1,7 @@
 """Match same-topic themes across the two apps of a pair (for the compare page)."""
 
+from collections import Counter
+
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
@@ -25,6 +27,24 @@ def theme_centroids(db, app_id: int) -> dict[int, np.ndarray]:
     return out
 
 
+def theme_types(db, app_id: int) -> dict[int, str]:
+    """Dominant review type of each theme (ties go to the alphabetically first type)."""
+    themes = db.table("themes").select("id").eq("app_id", app_id).gt("volume", 0).execute().data
+    out = {}
+    for t in themes:
+        rows = fetch_all(
+            lambda t=t: db.table("reviews")
+            .select("review_id,type")
+            .eq("theme_id", t["id"])
+            .not_.is_("type", "null")
+            .order("review_id")
+        )
+        counts = Counter(r["type"] for r in rows)
+        if counts:
+            out[t["id"]] = min(counts, key=lambda k: (-counts[k], k))
+    return out
+
+
 def pair_mean(db, app_ids: list[int]) -> np.ndarray | None:
     """Mean embedding of every embedded review of the pair's apps.
 
@@ -46,11 +66,16 @@ def pair_mean(db, app_ids: list[int]) -> np.ndarray | None:
 
 
 def pair_matches(
-    a: dict[int, np.ndarray], b: dict[int, np.ndarray], center: np.ndarray | None = None
+    a: dict[int, np.ndarray],
+    b: dict[int, np.ndarray],
+    center: np.ndarray | None = None,
+    types: dict[int, str] | None = None,
 ) -> list[tuple[int, int, float]]:
     """One-to-one matches (theme in A, theme in B, similarity), best first.
 
     `center` is subtracted from every centroid first (see pair_mean).
+    `types` maps theme id to its dominant review type; if given, only themes of the same
+    type can pair (a bug theme never matches a service theme).
     """
     if center is not None:
         a = {k: v - center for k, v in a.items()}
@@ -59,6 +84,11 @@ def pair_matches(
         return []
     ids_a, ids_b = list(a), list(b)
     sims = np.array([[_cos(a[x], b[y]) for y in ids_b] for x in ids_a])
+    if types is not None:
+        for i, x in enumerate(ids_a):
+            for j, y in enumerate(ids_b):
+                if types.get(x) is None or types.get(x) != types.get(y):
+                    sims[i, j] = -1.0  # below the threshold, so it can never be kept
     # Hungarian algorithm: the one-to-one pairing with the highest total similarity.
     # (Greedy best-first can take a slightly better pair that wrecks two better ones.)
     rows, cols = linear_sum_assignment(sims, maximize=True)
@@ -78,7 +108,10 @@ def rebuild_matches(db) -> int:
         if len(ids) != 2:
             continue
         matches = pair_matches(
-            theme_centroids(db, ids[0]), theme_centroids(db, ids[1]), pair_mean(db, ids)
+            theme_centroids(db, ids[0]),
+            theme_centroids(db, ids[1]),
+            pair_mean(db, ids),
+            {**theme_types(db, ids[0]), **theme_types(db, ids[1])},
         )
         # Clear every old match of this pair's themes, so a match that no longer holds goes away.
         pair_theme_ids = [
