@@ -68,7 +68,11 @@ export function TryForm({ siteKey }: { siteKey: string }) {
       <div className="flex flex-wrap items-center gap-4">
         <div ref={box} />
         <Button disabled={busy || reviews.length === 0 || reviews.length > 30 || (!token && !!siteKey)} onClick={run}>
-          {busy ? "Analysing…" : `Analyse ${reviews.length} review${reviews.length === 1 ? "" : "s"}`}
+          {busy
+            ? "Analysing…"
+            : reviews.length === 0
+              ? "Analyse reviews"
+              : `Analyse ${reviews.length} review${reviews.length === 1 ? "" : "s"}`}
         </Button>
         {reviews.length > 30 && <span className="text-sm text-red-600">Max 30 reviews</span>}
       </div>
