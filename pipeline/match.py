@@ -129,7 +129,8 @@ def compute_matches(db, same_type: bool) -> list[tuple[list[int], list[tuple[int
     apps = db.table("apps").select("id,pair_id").execute().data
     out = []
     for pair_id in sorted({a["pair_id"] for a in apps}):
-        ids = [a["id"] for a in apps if a["pair_id"] == pair_id]
+        # Sorted: the website expects theme_a to belong to the pair's first (lower id) app.
+        ids = sorted(a["id"] for a in apps if a["pair_id"] == pair_id)
         if len(ids) != 2:
             continue
         types = {**theme_types(db, ids[0]), **theme_types(db, ids[1])} if same_type else None
