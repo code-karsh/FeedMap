@@ -1,6 +1,6 @@
 import numpy as np
 
-from pipeline.match import pair_matches
+from pipeline.match import match_same_type_default, pair_matches
 
 
 def test_pair_matches_one_to_one():
@@ -8,3 +8,48 @@ def test_pair_matches_one_to_one():
     b = {10: np.array([0.0, 1.0]), 11: np.array([0.95, 0.1])}
     got = [(x, y) for x, y, _ in pair_matches(a, b)]
     assert sorted(got) == [(1, 11), (2, 10)]  # theme 3 has no counterpart
+
+
+def _unit(deg: float) -> np.ndarray:
+    return np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg))])
+
+
+def test_pair_matches_maximizes_total_not_greedy():
+    # Cosines: a1-b10 0.90 (the single best pair), a1-b11 0.89, a2-b10 0.88, a2-b11 0.15.
+    # Greedy takes (a1, b10) and then (a2, b11) is too weak, so it returns one match.
+    # The best total is (a1, b11) + (a2, b10) = 1.77, so both themes should match.
+    a = {1: _unit(0), 2: _unit(54.2)}
+    b = {10: _unit(25.8), 11: _unit(-27.1)}
+    got = {(x, y) for x, y, _ in pair_matches(a, b)}
+    assert got == {(1, 11), (2, 10)}
+
+
+def test_pair_matches_only_pairs_same_dominant_type():
+    a = {1: np.array([1.0, 0.0]), 2: np.array([0.0, 1.0])}
+    b = {10: np.array([1.0, 0.05]), 11: np.array([0.0, 1.0])}
+    assert {(x, y) for x, y, _ in pair_matches(a, b)} == {(1, 10), (2, 11)}
+    types = {1: "bug", 2: "service", 10: "service", 11: "service"}
+    # Theme 1 (bug) has no bug partner, so only the service pair is kept.
+    assert {(x, y) for x, y, _ in pair_matches(a, b, types=types)} == {(2, 11)}
+    # A theme with no known type never matches.
+    assert pair_matches(a, b, types={}) == []
+
+
+def test_pair_matches_centering_separates_look_alike_themes():
+    # Every vector shares a big common part, so raw cosine is ~0.99 for all of them.
+    common = np.array([10.0, 0.0, 0.0])
+    a = {1: common + [0.0, 1.0, 0.0]}
+    b = {10: common + [0.0, 0.0, 1.0], 11: common + [0.0, 1.1, 0.1]}
+    assert len(pair_matches(a, {10: b[10]})) == 1  # raw: a false match
+    got = pair_matches(a, b, center=common)
+    assert [(x, y) for x, y, _ in got] == [(1, 11)]
+    assert pair_matches(a, {10: b[10]}, center=common) == []
+
+
+def test_same_type_rule_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("MATCH_SAME_TYPE", raising=False)
+    assert match_same_type_default() is False
+    monkeypatch.setenv("MATCH_SAME_TYPE", "1")
+    assert match_same_type_default() is True
+    monkeypatch.setenv("MATCH_SAME_TYPE", "0")
+    assert match_same_type_default() is False

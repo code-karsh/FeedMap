@@ -35,7 +35,7 @@ export function WeeklyChart({ data }: { data: { week: string; count: number }[] 
         <XAxis dataKey="week" tick={{ fontSize: 11 }} />
         <YAxis />
         <Tooltip />
-        <Line type="monotone" dataKey="count" stroke="#dc2626" name="Complaints and requests" dot={false} />
+        <Line type="monotone" dataKey="count" stroke="#dc2626" name="Complaints and requests" dot={data.length < 8} />
       </LineChart>
     </ResponsiveContainer>
   );

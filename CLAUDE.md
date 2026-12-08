@@ -42,7 +42,7 @@ web/             # Next.js app
 supabase/        # SQL migrations
 .github/workflows/
   daily.yml      # cron pipeline
-  ci.yml         # tests + 50-review eval slice on every PR
+  ci.yml         # tests on every PR + 50-review eval slice when pipeline/ or evals/ change
 ```
 
 ## Apps (verify package IDs on the Play Store before first scrape)
@@ -63,7 +63,7 @@ supabase/        # SQL migrations
 
 - **Language tags:** `en`, `hi_deva` (Hindi in Devanagari), `hi_latn` (romanized Hindi), `hinglish` (code-mixed), `other_indic`, `other`. Use cheap rules first (script detection), call Gemini only for unclear cases.
 - **Never overwrite original review text.** The gloss goes in `gloss_en`.
-- **Types:** `bug`, `feature_request`, `ux`, `pricing`, `praise`, `other`. All LLM outputs are structured JSON validated with Pydantic. Retry once on invalid JSON, then mark the review as `other`.
+- **Types:** `bug`, `feature_request`, `ux`, `pricing`, `service`, `praise`, `other`. All LLM outputs are structured JSON validated with Pydantic. Retry once on invalid JSON, then mark the review as `other`.
 - **Priority score** (show this formula on the website):
   `0.40 * volume_norm + 0.25 * growth_norm + 0.20 * (5 - avg_rating) / 4 + 0.15 * severity_norm`
 - **PRDs:** top 3 themes per app. Sections: problem, evidence, users affected, proposed fix, success metric. Every claim must cite 1 or more review IDs. The verifier checks each claim against its cited reviews and sends unsupported claims back for one rewrite. Claims still unsupported after that are dropped.
@@ -101,7 +101,10 @@ GITHUB_TOKEN=
 GITHUB_TICKETS_REPO=code-karsh/feedmap-demo-tickets
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=
 TURNSTILE_SECRET_KEY=
+ADMIN_TOKEN=
 ```
+
+Optional pipeline limits (defaults in `pipeline/run_daily.py`): `CLASSIFY_LIMIT`, `EMBED_LIMIT`, `PRD_LIMIT`, `RUN_BUDGET_MINUTES`. Optional matching flag: `MATCH_SAME_TYPE` (off by default).
 
 Keep `.env.example` in sync with this list.
 
@@ -145,3 +148,15 @@ cd web && npm install && npm run dev # website locally
 - Supabase uses the new keys: `SUPABASE_SECRET_KEY` (pipeline, server) and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (browser). No legacy anon or service_role keys.
 - Scraper fetches `en` and `hi` reviews (country `in`). First run: last 90 days, max 3,000 per app and language. No reviewer names are stored.
 - Embeddings are 768-dimensional.
+- Gold set: ~230 reviews sampled per language group (en, hinglish, hi_latn, hi_deva, other_indic), at least 40% non-praise, template in `evals/gold_template.csv` with no model predictions. Utkarsh labels it and saves it as `evals/gold_set.csv`. Groups are chosen using the pipeline's own language tags, so reviews it mis-tagged are under-sampled; report this on the Evals page.
+- Added review type `service` (real-world operation failed: late or missing orders, delivery partner behaviour, refunds, support not responding, food quality). `bug` now means the app itself is broken; refunds are `service`, `pricing` is fees, charges and offers. The gold set was labelled with this type. Migration 003 widens the check constraint; old reviews keep their type until reclassified.
+- Eval baseline gets no `lang_hint` in its payload, so it is a real English-only prompt.
+- CI runs the 50-review classifier eval slice only when `pipeline/` or `evals/` change (not on every PR), with an overall macro F1 floor of 0.6. A Gemini 429 makes that job warn and skip instead of failing.
+- Daily job: after a daily-quota 429 (or 25 minutes of run time) every later Gemini call fails at once and the run finishes cleanly. Stage order is scrape, classify, embed, themes, PRDs, with per-run caps (`CLASSIFY_LIMIT` 1000, `EMBED_LIMIT` 900, `PRD_LIMIT` 4; the PRD cap is a guess, not measured) and a log of what is left. Per-minute 429s still back off, now at most 5 retries. The stop applies to all Gemini models, although Google counts quota per model.
+- Reviews carry a `label_version` (migration 004). `pipeline.reclassify` only processes non-praise reviews with an older version, so it never repeats work. Bump `LABEL_VERSION` in `pipeline/classify.py` when labels change. Run migration 004 before merging code that writes it.
+- Every Gemini request is counted per step (`pipeline.llm.call_summary`), retries included, because Google counts them against the 500-a-day free-tier limit. The ~350 calls that used most of the quota on 6 Dec were the initial full classification of all reviews, not a bug.
+- Cost eval (`evals/cost.py`): "estimated cost on the paid tier", rupees per 1,000 reviews = classification (measured from Langfuse tokens) + embedding (estimated from text length). Paid list prices from aistudio.google.com/docs/pricing, USD to INR 93.10 (6 Dec 2026). The smart model price doubles on 1 Jan 2027. Langfuse is read through the v2 observations API.
+- Growth and the weekly chart only use an app's fully scraped history. The scraper keeps the newest reviews up to a cap, so busy apps reach back only 1 to 2 weeks and older reviews are sparse. `coverage_start` (pipeline/priority.py) walks back week by week until a week has under 25% of the latest week; it is saved in `apps.history_start` (migration 005). Growth is None (and counts 0 in the priority score, formula unchanged) until there are 28 days of full history; the chart leaves out earlier weeks.
+- Cross-app theme matching (`pipeline/match.py`) subtracts the mean embedding of all embedded reviews in the app pair before comparing theme centroids. Raw centroid cosine was 0.82 to 0.98 for every theme pair, so the 0.75 threshold matched unrelated themes. The threshold stays 0.75, now on centred vectors. `rebuild_matches` clears all old matches of the pair first.
+- Cross-app matching uses optimal one-to-one assignment (Hungarian, scipy) on centred centroids. An optional same-dominant-review-type rule exists behind `MATCH_SAME_TYPE=1` and is OFF by default: with the current partial types it left one match and re-paired Swiggy's 'Delivery Delays' with Zomato's refund theme. Retest on the final types after `rebuild_themes` (8 Dec), compare matches with and without the rule, then decide.
+- PRD evidence covers every language group, without costing relevance. Embedding runs non-English reviews first (they are about 13% of non-praise reviews and were waiting behind English). `sample_reviews` reserves up to 3 slots per non-English group (Hinglish, romanized Hindi, Devanagari, other Indic), but only for reviews that are `close` to the theme (nearer the centroid than 75% of its reviews); every sampled review carries `language` and `close`. The writer sees the language tag and is told never to cite a review just to cover a language. A group is required only if the sample has a close review in it. If a required group is not cited by any supported claim, the one existing rewrite also gets an `uncovered` hint (no extra rewrite). Gaps that remain are recorded, never forced: PRD markdown lists languages cited and gaps, and `prd_faithfulness` eval_runs carry a new `language_coverage` field (existing metrics unchanged). `other` is not treated as a language group.

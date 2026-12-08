@@ -74,8 +74,22 @@ export async function getLanguageMix(appId?: number): Promise<{ language: string
   );
 }
 
-/** Non-praise reviews per ISO week, for the dashboard chart. */
-export async function getComplaintsByWeek(appId: number): Promise<{ week: string; count: number }[]> {
+/** Monday (UTC) of the week containing `d`, as YYYY-MM-DD. */
+function mondayOf(d: Date): string {
+  const m = new Date(d);
+  m.setUTCDate(m.getUTCDate() - ((m.getUTCDay() + 6) % 7));
+  return m.toISOString().slice(0, 10);
+}
+
+/**
+ * Non-praise reviews per ISO week, for the dashboard chart. Weeks before the app's fully scraped
+ * history (`historyStart`) are left out: the scrape keeps only the newest reviews up to a cap,
+ * so older weeks are sparse and would look like a sudden spike.
+ */
+export async function getComplaintsByWeek(
+  appId: number,
+  historyStart: string | null = null,
+): Promise<{ week: string; count: number }[]> {
   const rows = await fetchAll<{ review_date: string }>((from, to) =>
     supabase
       .from("reviews")
@@ -85,14 +99,27 @@ export async function getComplaintsByWeek(appId: number): Promise<{ week: string
       .order("review_date")
       .range(from, to),
   );
+  // The first week that starts on or after the history start; the week before it is partial.
+  let firstWeek = "";
+  if (historyStart) {
+    const start = new Date(historyStart);
+    firstWeek = mondayOf(start) >= historyStart ? mondayOf(start) : mondayOf(new Date(start.getTime() + 7 * 864e5));
+  }
   const buckets = new Map<string, number>();
   for (const r of rows) {
-    const d = new Date(r.review_date);
-    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); // Monday of that week
-    const key = d.toISOString().slice(0, 10);
+    const key = mondayOf(new Date(r.review_date));
+    if (key < firstWeek) continue;
     buckets.set(key, (buckets.get(key) ?? 0) + 1);
   }
   return [...buckets.entries()].sort().map(([week, count]) => ({ week, count }));
+}
+
+/** How many problem and request reviews exist for an app, and how many are embedded (clustered). */
+export async function getThemeCoverage(appId: number): Promise<{ embedded: number; total: number }> {
+  const base = () =>
+    supabase.from("reviews").select("review_id", { count: "exact", head: true }).eq("app_id", appId).neq("type", "praise");
+  const [total, embedded] = await Promise.all([base(), base().not("embedding", "is", null)]);
+  return { embedded: embedded.count ?? 0, total: total.count ?? 0 };
 }
 
 export async function getMatches(themeIds: number[]) {

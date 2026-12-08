@@ -1,0 +1,78 @@
+name: ci
+
+on:
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pytest -q
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npx next typegen # generates LayoutProps and other route types tsc needs
+      - run: npx tsc --noEmit
+
+  # Tells the eval job whether this PR touches pipeline/ or evals/.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      eval: ${{ steps.diff.outputs.eval }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        run: |
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(pipeline|evals)/'; then
+            echo "eval=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "eval=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Fixed 50-review slice of the gold set. It spends a little Gemini quota, so it only runs when
+  # pipeline/ or evals/ changed, and only for pull requests from this repo (forks get no
+  # secrets). On a Gemini quota or rate-limit error it warns and skips instead of failing. The
+  # floor is loose on purpose: 50 reviews are noisy, so this catches a broken prompt, not a small
+  # drop. The real numbers come from the full eval on the Evals page.
+  classifier-eval:
+    needs: changes
+    if: >-
+      needs.changes.outputs.eval == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run python -m evals.classifier --slice 50 --min-f1 0.6 --skip-on-quota
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL_FAST: ${{ secrets.GEMINI_MODEL_FAST }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: classifier-slice
+          path: evals/results/classifier_slice50.json

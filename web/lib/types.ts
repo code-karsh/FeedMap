@@ -1,4 +1,11 @@
-export type App = { id: number; package_id: string; name: string; pair_id: number };
+export type App = {
+  id: number;
+  package_id: string;
+  name: string;
+  pair_id: number;
+  /** First day of the fully scraped history (set by the pipeline). Older weeks are sparse. */
+  history_start: string | null;
+};
 
 export type Theme = {
   id: number;

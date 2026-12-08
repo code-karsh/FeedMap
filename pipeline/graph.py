@@ -1,10 +1,21 @@
-"""LangGraph for one theme: write PRD -> verify -> (one rewrite -> verify) -> drop the rest."""
+"""LangGraph for one theme: write PRD -> verify -> (one rewrite -> verify) -> drop the rest.
+
+The one rewrite also fires when a language group with relevant reviews is not cited by any
+supported claim. It never forces a citation: gaps that remain are recorded in `coverage`.
+"""
 
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from pipeline.prd import SECTIONS, Claim, clean_citations, flatten, write_prd
+from pipeline.prd import (
+    SECTIONS,
+    Claim,
+    clean_citations,
+    flatten,
+    language_coverage,
+    write_prd,
+)
 from pipeline.verify import Verdict, verify_claims
 
 MAX_REWRITES = 1
@@ -23,10 +34,19 @@ class State(TypedDict, total=False):
     rewrite_total: int  # after the rewrite, before dropping
     rewrite_supported: int
     sections: dict[str, list[Claim]]  # final: only claims the verifier accepted
+    coverage: dict  # final: language groups required, cited, and left as gaps
 
 
 def _valid_ids(state: State) -> set[str]:
     return {r["review_id"] for r in state["reviews"]}
+
+
+def _supported_claims(state: State) -> list[Claim]:
+    return [c for (_, c), v in zip(state["pairs"], state["verdicts"], strict=True) if v.supported]
+
+
+def _uncovered(state: State) -> list[str]:
+    return language_coverage(_supported_claims(state), state["reviews"])["gaps"]
 
 
 def write(state: State) -> State:
@@ -52,7 +72,9 @@ def rewrite(state: State) -> State:
         for (_, c), v in zip(state["pairs"], state["verdicts"], strict=True)
         if not v.supported
     ]
-    draft = write_prd(state["theme"], state["reviews"], rejected=rejected)
+    draft = write_prd(
+        state["theme"], state["reviews"], rejected=rejected, uncovered=_uncovered(state)
+    )
     if draft is None:  # keep what we have; unsupported claims get dropped
         return {"rewrites": state["rewrites"] + 1, "skip_verify": True}
     pairs = flatten(clean_citations(draft, _valid_ids(state)))
@@ -64,7 +86,12 @@ def finalize(state: State) -> State:
     for (section, claim), v in zip(state["pairs"], state["verdicts"], strict=True):
         if v.supported:
             sections[section].append(claim)
-    return {"sections": sections, "failed": not any(sections.values())}
+    kept = [c for cs in sections.values() for c in cs]
+    return {
+        "sections": sections,
+        "coverage": language_coverage(kept, state["reviews"]),
+        "failed": not any(sections.values()),
+    }
 
 
 def after_write(state: State) -> str:
@@ -73,7 +100,8 @@ def after_write(state: State) -> str:
 
 def after_verify(state: State) -> str:
     unsupported = any(not v.supported for v in state["verdicts"])
-    return "rewrite" if unsupported and state["rewrites"] < MAX_REWRITES else "finalize"
+    needs_rewrite = unsupported or bool(_uncovered(state))
+    return "rewrite" if needs_rewrite and state["rewrites"] < MAX_REWRITES else "finalize"
 
 
 def after_rewrite(state: State) -> str:
