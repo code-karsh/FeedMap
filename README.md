@@ -6,7 +6,7 @@ groups them into themes, scores and ranks the themes, writes a PRD for the top o
 claim cites real reviews, drafts GitHub tickets for a human to approve, and then checks whether
 complaints dropped after a fix shipped.
 
-**Live site:** TODO (Vercel URL) · **Demo video:** TODO · **Case study:** `/case-study` on the site
+**Live site:** https://feed-map.vercel.app · **Demo video:** TODO · **Case study:** `/case-study` on the site
 
 Feedback tools are built for English text, but Indian users write in Hinglish. Feedmap is built
 for how India actually writes reviews.
@@ -109,11 +109,13 @@ is ahead on English and Hinglish. The groups are small and there are no confiden
 so the English, Hinglish and other-Indic gaps may be noise. Reviews were sampled using the
 pipeline's own language tags, so reviews it mis-tagged are under-sampled.
 
-- 50-review CI slice (7 December 2026): macro F1 **0.620 with the language layer, 0.808 for the
-  English-only baseline**, so the CI floor of 0.6 passed by a small margin. The slice is tiny
-  (4 to 18 reviews per language) and ran while a reclassify job was using the same free Gemini
-  key (3 of 5 baseline requests failed and were retried), so this one run is noisy and is not
-  evidence that the layer is worse than the baseline. Rerun pending.
+- 50-review CI slice (8 December 2026, after relabelling 321 reviews): macro F1 **0.654 with the
+  language layer, 0.863 for the English-only baseline**. The CI floor of 0.6 passed, but the
+  baseline is ahead overall and on English (0.759 vs 0.969), Devanagari and Hinglish (0.458 vs
+  0.708); the layer is ahead only on romanized Hindi (0.833 vs 0.800), tied on other Indic. The
+  slice is tiny (4 to 18 reviews per language), so this is a warning sign, not a verdict. The
+  full 228-review run above is the better estimate, and it also had the baseline ahead on
+  English and Hinglish. Nothing was tuned after seeing these numbers.
 - Gold-set labelling notes: 228 reviews, sampled to cover every language group with at least
   30% complaints per group. Language labels were done by the labeller using script-based rules.
   Type labels were drafted by an AI, then reviewed row by row by the labeller, who changed 32 of
@@ -157,6 +159,9 @@ The model used for PRDs gets more expensive on 1 January 2027 (about ₹5.39 per
 ## Limitations
 
 - Review text from Google Play only; no other sources yet.
+- The Fix tracker shows one demo ticket (Swiggy, fix version 4.122.0). No real fix shipped, so its
+  before/after change is not a finding. Scraped history is only a few weeks and older app
+  versions have few reviews.
 - Themes and PRDs improve with more reviews per app. Some PRDs are still pending the free quota.
 - Cross-app theme matches compare theme centroids after subtracting the pair's mean embedding,
   because raw Gemini embeddings of these reviews are all alike. With only a few themes per app
