@@ -1,15 +1,33 @@
 """Match same-topic themes across the two apps of a pair (for the compare page)."""
 
+import json
 import os
 from collections import Counter
 
 import numpy as np
+from google.genai import errors
+from pydantic import BaseModel
 from scipy.optimize import linear_sum_assignment
 
 from pipeline.cluster import _cos
 from pipeline.db import fetch_all, from_vector
+from pipeline.llm import generate_json
 
 MATCH_MIN_SIMILARITY = 0.75
+VERIFY_SAMPLES = 3
+
+VERIFY_SYSTEM = (
+    "You compare two themes of user feedback from two competing apps. Each theme has a name "
+    "and sample reviews (English glosses). Decide whether both themes describe the same user "
+    "problem or request, such that a product manager would put them in one row of a "
+    "comparison table. Similar wording about different problems is a no. "
+    'Return JSON: {"same_problem": true or false, "reason": "one short sentence"}.'
+)
+
+
+class MatchVerdict(BaseModel):
+    same_problem: bool
+    reason: str
 
 
 def theme_centroids(db, app_id: int) -> dict[int, np.ndarray]:
@@ -125,12 +143,60 @@ def compute_matches(db, same_type: bool) -> list[tuple[list[int], list[tuple[int
     return out
 
 
-def rebuild_matches(db, same_type: bool | None = None) -> int:
-    """Recompute and store the matches. `same_type` None means use MATCH_SAME_TYPE (off)."""
+def theme_samples(db, theme_id: int, n: int = VERIFY_SAMPLES) -> dict:
+    """A theme's name and the n reviews closest to its centroid (English glosses)."""
+    name = db.table("themes").select("name").eq("id", theme_id).execute().data[0]["name"]
+    rows = fetch_all(
+        lambda: db.table("reviews")
+        .select("review_id,text,gloss_en,embedding")
+        .eq("theme_id", theme_id)
+        .not_.is_("embedding", "null")
+        .order("review_id")
+    )
+    vecs = np.array([from_vector(r["embedding"]) for r in rows])
+    centre = vecs.mean(axis=0)
+    order = sorted(range(len(rows)), key=lambda i: float(np.linalg.norm(vecs[i] - centre)))[:n]
+    return {"name": name, "reviews": [rows[i]["gloss_en"] or rows[i]["text"] for i in order]}
+
+
+def verify_match(a: dict, b: dict) -> MatchVerdict | None:
+    """Ask the fast model whether two themes are the same user problem. None if it can't say."""
+    try:
+        return generate_json(
+            MatchVerdict,
+            name="match-verify",
+            model=os.environ["GEMINI_MODEL_FAST"],
+            system=VERIFY_SYSTEM,
+            prompt=json.dumps({"theme_1": a, "theme_2": b}, ensure_ascii=False),
+        )
+    except errors.APIError as e:
+        print(f"Match check failed (Gemini error {e.code}); keeping the match unchecked.")
+        return None
+
+
+def verify_matches(db, matches: list[tuple[int, int, float]]) -> list[tuple[int, int, float]]:
+    """Drop matches the model says are different problems. A match it can't check is kept."""
+    kept = []
+    for a, b, sim in matches:
+        verdict = verify_match(theme_samples(db, a), theme_samples(db, b))
+        if verdict is not None and not verdict.same_problem:
+            print(f"Dropped match {a} <-> {b} ({sim:.3f}): {verdict.reason}")
+            continue
+        kept.append((a, b, sim))
+    return kept
+
+
+def rebuild_matches(db, same_type: bool | None = None, verify: bool = True) -> int:
+    """Recompute and store the matches. `same_type` None means use MATCH_SAME_TYPE (off).
+
+    With `verify`, each match is checked by the fast model and 'different problem' ones drop.
+    """
     if same_type is None:
         same_type = match_same_type_default()
     total = 0
     for theme_ids, matches in compute_matches(db, same_type):
+        if verify:
+            matches = verify_matches(db, matches)
         # Clear every old match of this pair's themes, so a match that no longer holds goes away.
         for theme_id in theme_ids:
             db.table("theme_matches").delete().or_(

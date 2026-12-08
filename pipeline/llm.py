@@ -124,6 +124,10 @@ def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep, s
     )
 
 
+# The last raw output that failed validation, per call name, so a caller can show why it failed.
+last_invalid: dict[str, str] = {}
+
+
 def generate_json[T: BaseModel](
     schema: type[T], *, name: str, model: str, system: str, prompt: str, sleep=time.sleep
 ) -> T | None:
@@ -146,5 +150,6 @@ def generate_json[T: BaseModel](
         try:
             return schema.model_validate(json.loads(text))
         except (json.JSONDecodeError, ValidationError):
+            last_invalid[name] = text
             continue
     return None
