@@ -31,7 +31,10 @@ class MatchVerdict(BaseModel):
 
 
 def theme_centroids(db, app_id: int) -> dict[int, np.ndarray]:
-    themes = db.table("themes").select("id").eq("app_id", app_id).gt("volume", 0).execute().data
+    themes = (
+        db.table("themes").select("id").eq("app_id", app_id).gt("volume", 0)
+        .eq("is_generic", False).execute().data
+    )
     out = {}
     for t in themes:
         rows = fetch_all(
@@ -48,7 +51,10 @@ def theme_centroids(db, app_id: int) -> dict[int, np.ndarray]:
 
 def theme_types(db, app_id: int) -> dict[int, str]:
     """Dominant review type of each theme (ties go to the alphabetically first type)."""
-    themes = db.table("themes").select("id").eq("app_id", app_id).gt("volume", 0).execute().data
+    themes = (
+        db.table("themes").select("id").eq("app_id", app_id).gt("volume", 0)
+        .eq("is_generic", False).execute().data
+    )
     out = {}
     for t in themes:
         rows = fetch_all(

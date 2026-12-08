@@ -17,6 +17,7 @@ export type Theme = {
   avg_rating: number | null;
   avg_severity: number | null;
   priority_score: number | null;
+  is_generic: boolean;
   updated_at: string;
 };
 

@@ -26,6 +26,7 @@ def top_themes(db, app_id: int) -> list[dict]:
         .eq("app_id", app_id)
         .gt("volume", 0)
         .neq("name", PLACEHOLDER)
+        .eq("is_generic", False)  # vague themes (mostly type `other`) get no PRD
         .order("priority_score", desc=True)
         .limit(TOP_THEMES)
         .execute()

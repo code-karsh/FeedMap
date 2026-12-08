@@ -129,3 +129,13 @@ def test_call_counter_counts_every_request_including_retries():
     assert llm.call_summary() == "classify 3 (2 failed), embed 1 = 4 requests"
     llm.start_run()
     assert llm.call_summary() == "none"
+
+
+def test_schema_is_sent_as_gemini_response_schema():
+    from unittest.mock import MagicMock
+
+    client = MagicMock()
+    with patch.object(llm, "_gemini", return_value=client):
+        llm._call_with_backoff("m", "s", "p", sleep=lambda s: None, schema=Out)
+    config = client.models.generate_content.call_args.kwargs["config"]
+    assert config.response_schema is Out

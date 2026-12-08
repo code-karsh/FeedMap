@@ -27,6 +27,15 @@ class ThemeName(BaseModel):
     description: str
 
 
+GENERIC_OTHER_SHARE = 0.5  # a theme is generic when more than this share of its reviews is `other`
+
+
+def is_generic(types: list[str | None]) -> bool:
+    """True when most of a theme's typed reviews are `other`: vague, no specific problem."""
+    typed = [t for t in types if t]
+    return bool(typed) and sum(t == "other" for t in typed) / len(typed) > GENERIC_OTHER_SHARE
+
+
 def naming_model() -> str:
     """Smart model by default; THEME_NAME_MODEL=fast uses the fast one (smart overloaded)."""
     fast = os.environ.get("THEME_NAME_MODEL", "smart").lower() == "fast"
@@ -73,7 +82,9 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
         _parse(r)
         for r in fetch_all(
             lambda: db.table("reviews")
-            .select("review_id,app_id,text,rating,review_date,gloss_en,severity,theme_id,embedding")
+            .select(
+                "review_id,app_id,text,rating,review_date,gloss_en,severity,type,theme_id,embedding"
+            )
             .eq("app_id", app["id"])
             .neq("type", "praise")  # themes are problems and requests, not praise
             .not_.is_("embedding", "null")
@@ -122,6 +133,7 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
                 "avg_rating": s["avg_rating"],
                 "avg_severity": s["avg_severity"],
                 "priority_score": score,
+                "is_generic": is_generic([rows[i]["type"] for i in members[t]]),
                 "updated_at": now.isoformat(),
             }
         ).eq("id", t).execute()

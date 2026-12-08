@@ -108,7 +108,9 @@ def _call_with_retry(fn, sleep=time.sleep, step: str = "other"):
             sleep(min(2**attempt * 2, 120) + random.random())
 
 
-def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep, step: str = "other"):
+def _call_with_backoff(
+    model: str, system: str, prompt: str, sleep=time.sleep, step: str = "other", schema=None
+):
     return _call_with_retry(
         lambda: _gemini().models.generate_content(
             model=model,
@@ -116,6 +118,7 @@ def _call_with_backoff(model: str, system: str, prompt: str, sleep=time.sleep, s
             config=types.GenerateContentConfig(
                 system_instruction=system,
                 response_mime_type="application/json",
+                response_schema=schema,  # Gemini structured output: the reply must fit the schema
                 temperature=0,
             ),
         ),
@@ -134,7 +137,7 @@ def generate_json[T: BaseModel](
     """Return a validated `schema`, retrying once on invalid JSON. None if it still fails."""
     for _ in range(2):
         with _trace(name, model, prompt) as span:
-            resp = _call_with_backoff(model, system, prompt, sleep, name)
+            resp = _call_with_backoff(model, system, prompt, sleep, name, schema)
             text = resp.text or ""
             usage = getattr(resp, "usage_metadata", None)
             if span is not None and hasattr(span, "update"):
