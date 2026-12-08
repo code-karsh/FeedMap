@@ -67,7 +67,7 @@ Gemini API key.
    variables the website needs on Vercel.
 3. In the Supabase SQL Editor, run the migrations in order:
    `supabase/migrations/001_init.sql`, `002_web.sql`, `003_service_type.sql`,
-   `004_label_version.sql`.
+   `004_label_version.sql`, `005_history_start.sql`.
 4. Run the pipeline: `uv run python -m pipeline.run_daily`
 5. Run the website: `cd web && npm install && npm run dev`
 
@@ -114,7 +114,12 @@ pipeline's own language tags, so reviews it mis-tagged are under-sampled.
   (4 to 18 reviews per language) and ran while a reclassify job was using the same free Gemini
   key (3 of 5 baseline requests failed and were retried), so this one run is noisy and is not
   evidence that the layer is worse than the baseline. Rerun pending.
-- Gold-set labelling notes (who labelled, label noise, agreement check): **TODO**
+- Gold-set labelling notes: 228 reviews, sampled to cover every language group with at least
+  30% complaints per group. Language labels were done by the labeller using script-based rules.
+  Type labels were drafted by an AI, then reviewed row by row by the labeller, who changed 32 of
+  228 (14%). No second-person agreement check was done. Known ambiguous areas are `hi_latn` vs
+  `hinglish`, `service` vs `bug`, and mixed praise-plus-complaint reviews. Some groups are tiny
+  (`ux` and `other` have 2 reviews each), so per-group scores for them are not meaningful.
 
 ### PRD faithfulness
 
@@ -145,6 +150,9 @@ The model used for PRDs gets more expensive on 1 January 2027 (about ₹5.39 per
    `TURNSTILE_SECRET_KEY`. The Langfuse keys are for the pipeline only.
 3. Run every SQL file in `supabase/migrations/` in order before the first deploy.
 4. The pipeline runs in GitHub Actions, not on Vercel. Add its secrets to the repo settings.
+5. Before sharing the link, check: the Turnstile site key's allowed domains include the Vercel
+   URL; `/api/try` works with a real Turnstile token; one ticket is approved and filed to
+   `GITHUB_TICKETS_REPO` end to end; the Vercel URL replaces the README's live-site TODO.
 
 ## Limitations
 
