@@ -75,8 +75,17 @@ def score(rows: list[dict], preds: dict[str, str]) -> dict:
     }
 
 
+def confusion(rows: list[dict], preds: dict[str, str]) -> dict[str, dict[str, int]]:
+    """{gold type: {predicted type: count}}."""
+    out: dict[str, dict[str, int]] = {}
+    for r in rows:
+        cell = out.setdefault(r["type_true"], {})
+        cell[preds[r["review_id"]]] = cell.get(preds[r["review_id"]], 0) + 1
+    return out
+
+
 def evaluate(rows: list[dict], preds: dict[str, str]) -> dict:
-    out = {"overall": score(rows, preds), "by_language": {}}
+    out = {"overall": score(rows, preds), "by_language": {}, "confusion": confusion(rows, preds)}
     for lang in sorted({r["language_true"] for r in rows}):
         out["by_language"][lang] = score([r for r in rows if r["language_true"] == lang], preds)
     return out

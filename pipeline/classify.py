@@ -19,30 +19,41 @@ Language = Literal["en", "hi_deva", "hi_latn", "hinglish", "other_indic", "other
 ReviewType = Literal["bug", "feature_request", "ux", "pricing", "service", "praise", "other"]
 Sentiment = Literal["positive", "neutral", "negative"]
 
-SYSTEM = """You analyse Google Play reviews of Indian apps. Reviews may be English, Hindi in \
+# Definitions shared by the production prompt and the eval baseline, so the two differ only in
+# language handling (hint, gloss, language-aware instructions), not in what the labels mean.
+TYPE_DEFINITIONS = """bug (the app itself is broken or failing), feature_request, ux (hard to \
+use, confusing, slow UI), pricing (fees, charges, offers), service (the real-world operation \
+failed: late or missing orders, delivery partner behaviour, refunds, support not responding, \
+food quality), praise (only positive), other"""
+SEVERITY_DEFINITIONS = """1 minor annoyance, 2 hurts usage, 3 blocks use or loses money. \
+Praise is 1."""
+
+SYSTEM = f"""You analyse Google Play reviews of Indian apps. Reviews may be English, Hindi in \
 Devanagari, romanized Hindi, Hinglish (Hindi and English mixed), or other Indian languages. \
 Understand the meaning in the original language. Do not judge by English words alone.
 
 For each review return:
 - id: the same id you were given
-- language: one of en, hi_deva, hi_latn (romanized Hindi, almost no English), hinglish \
-(Hindi and English mixed), other_indic, other. If lang_hint is not null, copy it.
+- language: one of en, hi_deva, hi_latn (romanized Hindi, almost no English), hinglish (Hindi \
+and English mixed), other_indic, other. If lang_hint is not null, copy it.
 - gloss_en: a faithful English translation (keep app names). Copy the text if already English.
-- type: bug (the app itself is broken or failing), feature_request, ux (hard to use, confusing, \
-slow UI), pricing (fees, charges, offers), service (the real-world operation failed: late or \
-missing orders, delivery partner behaviour, refunds, support not responding, food quality), \
-praise (only positive), other.
-- severity: 1 minor annoyance, 2 hurts usage, 3 blocks use or loses money. Praise is 1.
+- type: {TYPE_DEFINITIONS}.
+- severity: {SEVERITY_DEFINITIONS}
 - sentiment: positive, neutral or negative.
 
-Return JSON: {"results": [{"id": ..., "language": ..., "gloss_en": ..., "type": ..., \
-"severity": ..., "sentiment": ...}]}. One result per review, same order."""
+Return JSON: {{"results": [{{"id": ..., "language": ..., "gloss_en": ..., "type": ..., \
+"severity": ..., "sentiment": ...}}]}}. One result per review, same order."""
 
-# English-first prompt, used only as the eval baseline: no language handling at all.
-BASELINE_SYSTEM = """You classify app reviews written in English. For each review return its \
-type: bug, feature_request, ux, pricing, service, praise or other; severity 1 to 3; and sentiment \
-(positive, neutral, negative). Return JSON: {"results": [{"id": ..., "type": ..., \
-"severity": ..., "sentiment": ...}]}. One result per review."""
+# English-first prompt, used only as the eval baseline: no language handling at all. It has the
+# same type and severity definitions as SYSTEM.
+BASELINE_SYSTEM = f"""You classify app reviews written in English. For each review return:
+- id: the same id you were given
+- type: {TYPE_DEFINITIONS}.
+- severity: {SEVERITY_DEFINITIONS}
+- sentiment: positive, neutral or negative.
+
+Return JSON: {{"results": [{{"id": ..., "type": ..., "severity": ..., "sentiment": ...}}]}}. \
+One result per review."""
 
 
 class Result(BaseModel):
