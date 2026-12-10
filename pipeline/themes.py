@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from pipeline.cluster import centroids, cluster_embeddings, match_clusters
 from pipeline.db import fetch_all, from_vector
-from pipeline.llm import generate_json, is_daily_quota, stop_reason
+from pipeline.llm import generate_json, is_daily_quota, last_invalid, stop_reason
 from pipeline.priority import coverage_start, growth_14d, priority_scores
 
 PLACEHOLDER = "Untitled"
@@ -27,11 +27,26 @@ class ThemeName(BaseModel):
     description: str
 
 
+GENERIC_OTHER_SHARE = 0.5  # a theme is generic when more than this share of its reviews is `other`
+
+
+def is_generic(types: list[str | None]) -> bool:
+    """True when most of a theme's typed reviews are `other`: vague, no specific problem."""
+    typed = [t for t in types if t]
+    return bool(typed) and sum(t == "other" for t in typed) / len(typed) > GENERIC_OTHER_SHARE
+
+
+def naming_model() -> str:
+    """Smart model by default; THEME_NAME_MODEL=fast uses the fast one (smart overloaded)."""
+    fast = os.environ.get("THEME_NAME_MODEL", "smart").lower() == "fast"
+    return os.environ["GEMINI_MODEL_FAST" if fast else "GEMINI_MODEL_SMART"]
+
+
 def name_theme(glosses: list[str], model: str | None = None) -> ThemeName | None:
     return generate_json(
         ThemeName,
         name="theme-name",
-        model=model or os.environ["GEMINI_MODEL_SMART"],
+        model=model or naming_model(),
         system=NAME_SYSTEM,
         prompt=json.dumps(glosses, ensure_ascii=False),
     )
@@ -67,7 +82,9 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
         _parse(r)
         for r in fetch_all(
             lambda: db.table("reviews")
-            .select("review_id,app_id,text,rating,review_date,gloss_en,severity,theme_id,embedding")
+            .select(
+                "review_id,app_id,text,rating,review_date,gloss_en,severity,type,theme_id,embedding"
+            )
             .eq("app_id", app["id"])
             .neq("type", "praise")  # themes are problems and requests, not praise
             .not_.is_("embedding", "null")
@@ -116,6 +133,7 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
                 "avg_rating": s["avg_rating"],
                 "avg_severity": s["avg_severity"],
                 "priority_score": score,
+                "is_generic": is_generic([rows[i]["type"] for i in members[t]]),
                 "updated_at": now.isoformat(),
             }
         ).eq("id", t).execute()
@@ -138,6 +156,9 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
                 break
             print(f"Could not name theme {t}: Gemini error {e.code}")
             continue
+        if named is None:
+            raw = last_invalid.get("theme-name", "")[:500]
+            print(f"Could not name theme {t}: invalid model output {raw!r}")
         if named:
             db.table("themes").update(
                 {"name": named.name, "description": named.description}

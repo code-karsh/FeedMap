@@ -143,3 +143,17 @@ def test_pending_stops_at_daily_quota():
     with patch.object(classify, "classify_reviews", side_effect=err) as cr:
         assert classify.classify_pending(db) == 0
     assert cr.call_count == 1  # did not try the other two batches
+
+
+def test_baseline_and_production_prompts_share_label_definitions():
+    from pipeline.classify import (
+        BASELINE_SYSTEM,
+        SEVERITY_DEFINITIONS,
+        SYSTEM,
+        TYPE_DEFINITIONS,
+    )
+
+    for prompt in (SYSTEM, BASELINE_SYSTEM):
+        assert TYPE_DEFINITIONS in prompt
+        assert SEVERITY_DEFINITIONS in prompt
+    assert "service (the real-world operation failed" in BASELINE_SYSTEM

@@ -19,6 +19,9 @@ from pipeline.prd import (
 from pipeline.verify import Verdict, verify_claims
 
 MAX_REWRITES = 1
+# A PRD whose supported claims rest on fewer distinct reviews than this is not saved: each claim
+# can be faithful while the whole document is one person's complaint.
+MIN_CITED_REVIEWS = 5
 
 
 class State(TypedDict, total=False):
@@ -29,6 +32,7 @@ class State(TypedDict, total=False):
     rewrites: int
     skip_verify: bool
     failed: bool
+    thin_evidence: bool  # supported claims cite too few distinct reviews
     draft_total: int  # first draft, before the verifier
     draft_supported: int
     rewrite_total: int  # after the rewrite, before dropping
@@ -87,10 +91,13 @@ def finalize(state: State) -> State:
         if v.supported:
             sections[section].append(claim)
     kept = [c for cs in sections.values() for c in cs]
+    cited = {i for c in kept for i in c.review_ids}
+    thin = bool(kept) and len(cited) < min(MIN_CITED_REVIEWS, len(state["reviews"]))
     return {
         "sections": sections,
         "coverage": language_coverage(kept, state["reviews"]),
-        "failed": not any(sections.values()),
+        "thin_evidence": thin,
+        "failed": not kept or thin,
     }
 
 

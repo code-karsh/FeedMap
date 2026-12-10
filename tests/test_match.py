@@ -53,3 +53,47 @@ def test_same_type_rule_is_off_by_default(monkeypatch):
     assert match_same_type_default() is True
     monkeypatch.setenv("MATCH_SAME_TYPE", "0")
     assert match_same_type_default() is False
+
+
+def test_verify_matches_drops_no_and_keeps_unchecked(monkeypatch):
+    from pipeline import match
+
+    monkeypatch.setattr(match, "theme_samples", lambda db, t: {"name": str(t), "reviews": []})
+    verdicts = {
+        (1, 10): match.MatchVerdict(same_problem=True, reason="same"),
+        (2, 11): match.MatchVerdict(same_problem=False, reason="different"),
+        (3, 12): None,  # the model could not answer: the match is kept
+    }
+    monkeypatch.setattr(
+        match, "verify_match", lambda a, b: verdicts[(int(a["name"]), int(b["name"]))]
+    )
+    got = match.verify_matches(None, [(1, 10, 0.9), (2, 11, 0.8), (3, 12, 0.77)])
+    assert got == [(1, 10, 0.9), (3, 12, 0.77)]
+
+
+def test_compute_matches_puts_lower_app_id_first(monkeypatch):
+    from pipeline import match
+
+    class Q:
+        def __init__(self, data):
+            self.data = data
+
+        def select(self, *_):
+            return self
+
+        def in_(self, *_):
+            return self
+
+        def execute(self):
+            return self
+
+    class DB:
+        def table(self, name):
+            apps = [{"id": 2, "pair_id": 1}, {"id": 1, "pair_id": 1}]  # unordered, like Postgres
+            return Q(apps if name == "apps" else [{"id": 1}])
+
+    seen = []
+    monkeypatch.setattr(match, "theme_centroids", lambda db, app_id: seen.append(app_id) or {})
+    monkeypatch.setattr(match, "pair_mean", lambda db, ids: None)
+    match.compute_matches(DB(), same_type=False)
+    assert seen == [1, 2]
