@@ -71,3 +71,20 @@ def test_rewrite_failure_keeps_supported_only():
     res, w, v = run([draft(["a", "bad"]), None], [verdicts(True, False)])
     assert v.call_count == 1
     assert [c.text for c in res["sections"]["problem"]] == ["a"]
+
+
+def cite(*ids):
+    base = {s: [] for s in SECTIONS}
+    base["problem"] = [Claim(text=f"c{n}", review_ids=[i]) for n, i in enumerate(ids)]
+    return PRDDraft(**base)
+
+
+def test_prd_resting_on_too_few_reviews_fails():
+    reviews = [{"review_id": f"r{i}", "text": "t", "rating": 1} for i in range(8)]
+    for ids, thin in [(["r1"] * 6, True), (["r0", "r1", "r2", "r3", "r4"], False)]:
+        with (
+            patch.object(graph, "write_prd", return_value=cite(*ids)),
+            patch.object(graph, "verify_claims", return_value=verdicts(*[True] * len(ids))),
+        ):
+            res = graph.run_theme(THEME, reviews)
+        assert res["thin_evidence"] is thin and res["failed"] is thin

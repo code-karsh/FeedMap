@@ -148,7 +148,12 @@ def build_prds(db, force: bool = False, limit: int | None = None) -> int:
                 print(f"PRD for '{theme['name']}' failed: Gemini error {e.code}")
                 continue
             if result.get("failed"):
-                print(f"PRD for '{theme['name']}': no supported claims, skipped")
+                why = (
+                    "claims rest on too few reviews"
+                    if result.get("thin_evidence")
+                    else "no supported claims"
+                )
+                print(f"PRD for '{theme['name']}': {why}, skipped")
                 continue
             prd_id = save_prd(db, theme, result)
             log_faithfulness(db, theme, result)
