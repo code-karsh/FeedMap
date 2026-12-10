@@ -26,11 +26,13 @@ export async function getApp(id: number): Promise<App | null> {
   return data as App | null;
 }
 
+/** An app's themes, ranked. Generic ones (mostly type `other`, no real problem) are left out. */
 export async function getThemes(appId: number): Promise<Theme[]> {
   const { data } = await supabase
     .from("themes")
     .select("*")
     .eq("app_id", appId)
+    .eq("is_generic", false)
     .gt("volume", 0)
     .order("priority_score", { ascending: false });
   return (data ?? []) as Theme[];

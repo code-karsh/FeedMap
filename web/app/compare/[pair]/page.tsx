@@ -27,10 +27,7 @@ export default async function ComparePage({ params }: { params: Promise<{ pair: 
   const apps = (await getApps()).filter((a) => a.pair_id === pair);
   if (apps.length !== 2) notFound();
   const [a, b] = apps;
-  const [allA, allB] = await Promise.all([getThemes(a.id), getThemes(b.id)]);
-  // Generic themes (mostly type `other`) are left out of the comparison.
-  const themesA = allA.filter((t) => !t.is_generic);
-  const themesB = allB.filter((t) => !t.is_generic);
+  const [themesA, themesB] = await Promise.all([getThemes(a.id), getThemes(b.id)]);
   const matches = await getMatches(themesA.map((t) => t.id));
   const byA = new Map(themesA.map((t) => [t.id, t]));
   const byB = new Map(themesB.map((t) => [t.id, t]));
