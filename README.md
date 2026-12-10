@@ -15,7 +15,7 @@ for how India actually writes reviews.
 
 | # | Gap | What Feedmap does |
 |---|-----|-------------------|
-| 1 | Hinglish and romanized Hindi get misread by English-first tools | A language layer keeps the original text, adds an English gloss, and classifies on both |
+| 1 | Hinglish and romanized Hindi get misread by English-first tools | A language layer classifies the original text with a language hint, keeps it unchanged, and adds an English gloss |
 | 2 | AI summaries can invent claims | Every PRD claim cites review IDs, and a verifier rejects claims the cited reviews do not support |
 | 3 | The loop stops at the ticket | A fix tracker compares complaint volume per app version, before and after a fix |
 | 4 | Tools look at one app at a time | A compare view shows the same themes across an app pair |
@@ -49,7 +49,8 @@ GitHub Actions cron (daily)
 - **Priority score**, shown on the site:
   `0.40 * volume_norm + 0.25 * growth_norm + 0.20 * (5 - avg_rating) / 4 + 0.15 * severity_norm`
 - **PRDs:** top 3 themes per app, with problem, evidence, users affected, proposed fix and
-  success metric. A claim the verifier cannot support gets one rewrite, then is dropped.
+  success metric. A claim the verifier cannot support gets one rewrite, then is dropped. A PRD
+  whose supported claims cite fewer than 5 different reviews is not saved.
 - **Tickets:** drafted automatically, filed to GitHub only after a person approves them.
 - **Website** (`web/`): Next.js App Router, Tailwind, shadcn/ui, Recharts. `/api/try` analyses up
   to 30 pasted reviews behind Cloudflare Turnstile (5 requests per visitor per day, with a saved
@@ -67,7 +68,7 @@ Gemini API key.
    variables the website needs on Vercel.
 3. In the Supabase SQL Editor, run the migrations in order:
    `supabase/migrations/001_init.sql`, `002_web.sql`, `003_service_type.sql`,
-   `004_label_version.sql`, `005_history_start.sql`.
+   `004_label_version.sql`, `005_history_start.sql`, `006_theme_generic.sql`.
 4. Run the pipeline: `uv run python -m pipeline.run_daily`
 5. Run the website: `cd web && npm install && npm run dev`
 
@@ -93,35 +94,38 @@ Every number on the site's Evals page comes from a stored run.
 ### Classifier: macro F1 by language
 
 Hand-labelled gold set of 228 reviews, with and without the language layer. The baseline is an
-English-only prompt that gets no language hint. Run on 6 December 2026.
+English-only prompt with the same type and severity definitions, but no language hint, gloss or
+language instructions. Run on 10 December 2026.
 
 | Language | Reviews | With language layer | English-only baseline |
 |----------|--------:|--------------------:|----------------------:|
-| Overall | 228 | 0.810 | 0.773 |
-| English | 71 | 0.772 | 0.814 |
-| Hindi (Devanagari) | 42 | 0.905 | 0.855 |
-| Romanized Hindi | 59 | 0.696 | 0.629 |
-| Hinglish | 21 | 0.633 | 0.696 |
-| Other Indic | 33 | 0.679 | 0.692 |
+| Overall | 228 | 0.786 | 0.779 |
+| English | 71 | 0.712 | 0.847 |
+| Hindi (Devanagari) | 42 | 0.891 | 0.808 |
+| Romanized Hindi | 59 | 0.684 | 0.623 |
+| Hinglish | 21 | 0.674 | 0.742 |
+| Other Indic | 33 | 0.610 | 0.679 |
+| Other | 2 | 0.500 | 0.333 |
 
-Read this honestly: the layer helps most on Devanagari and romanized Hindi, while the baseline
-is ahead on English and Hinglish. The groups are small and there are no confidence intervals,
-so the English, Hinglish and other-Indic gaps may be noise. Reviews were sampled using the
-pipeline's own language tags, so reviews it mis-tagged are under-sampled.
+Read this honestly: **overall it is a tie** (accuracy is slightly higher for the baseline, 0.855
+against 0.842). The layer helps on Hindi, in Devanagari and romanized. The baseline is ahead on
+English, Hinglish and other Indic languages, so this eval does not show that the layer helps
+with Hinglish. The groups are small and there are no confidence intervals. Reviews were sampled
+using the pipeline's own language tags, so reviews it mis-tagged are under-sampled.
 
-- 50-review CI slice (8 December 2026, after relabelling 321 reviews): macro F1 **0.654 with the
-  language layer, 0.863 for the English-only baseline**. The CI floor of 0.6 passed, but the
-  baseline is ahead overall and on English (0.759 vs 0.969), Devanagari and Hinglish (0.458 vs
-  0.708); the layer is ahead only on romanized Hindi (0.833 vs 0.800), tied on other Indic. The
-  slice is tiny (4 to 18 reviews per language), so this is a warning sign, not a verdict. The
-  full 228-review run above is the better estimate, and it also had the baseline ahead on
-  English and Hinglish. Nothing was tuned after seeing these numbers.
+An earlier run on 6 December scored 0.810 against 0.773, but its baseline prompt had no type
+definitions, so the two runs are not comparable.
+
+- 50-review CI slice (10 December 2026): macro F1 **0.723 with the language layer, 0.841 for the
+  English-only baseline**. The CI floor of 0.6 passed. The slice is tiny and its scores move
+  between runs, so the full run above is the better estimate.
 - Gold-set labelling notes: 228 reviews, sampled to cover every language group with at least
   30% complaints per group. Language labels were done by the labeller using script-based rules.
   Type labels were drafted by an AI, then reviewed row by row by the labeller, who changed 32 of
   228 (14%). No second-person agreement check was done. Known ambiguous areas are `hi_latn` vs
   `hinglish`, `service` vs `bug`, and mixed praise-plus-complaint reviews. Some groups are tiny
-  (`ux` and `other` have 2 reviews each), so per-group scores for them are not meaningful.
+  (the `ux` type and the `other` language group have 2 reviews each), so scores for them are not
+  meaningful.
 
 ### PRD faithfulness
 
