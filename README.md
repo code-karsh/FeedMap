@@ -129,9 +129,18 @@ definitions, so the two runs are not comparable.
 
 ### PRD faithfulness
 
-Share of PRD claims supported by their cited reviews, before and after the verifier:
-**TODO** (needs more PRDs than the 2 written so far). The writer and the verifier are the same
-model with different prompts, so this measures consistency, not independent truth.
+Share of PRD claims the verifier found supported by their cited reviews. All stored runs, 6 to
+10 December 2026:
+
+| Stage | Supported claims | Share |
+|-------|-----------------:|------:|
+| First draft | 52 of 59 | 88.1% |
+| After one rewrite | 58 of 59 | 98.3% |
+
+Claims still unsupported after the rewrite are dropped. The writer and the verifier are the same
+model with different prompts, so this measures consistency, not independent truth. The sample is
+small: 4 PRD runs, and only 3 of those PRDs are still published. The fourth passed the verifier
+but all its claims cited a single review, so it was deleted.
 
 ### Cost
 
