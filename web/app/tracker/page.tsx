@@ -3,7 +3,7 @@ import { VersionChart } from "@/components/charts";
 import { Badge } from "@/components/ui/badge";
 import { pct } from "@/lib/format";
 import { getApp, getFiledTickets, getVersionCounts } from "@/lib/queries";
-import { beforeAfter, MIN_REVIEWS_PER_SIDE, versionRows } from "@/lib/tracker";
+import { beforeAfter, MIN_REVIEWS_PER_SIDE, MIN_REVIEWS_PER_VERSION, versionRows } from "@/lib/tracker";
 
 export const revalidate = 3600;
 
@@ -63,7 +63,12 @@ export default async function TrackerPage() {
               )}
             </p>
           )}
-          <VersionChart data={rows} />
+          <VersionChart data={rows.filter((r) => r.reviews >= MIN_REVIEWS_PER_VERSION)} />
+          <p className="text-xs text-muted-foreground">
+            The chart shows versions with {MIN_REVIEWS_PER_VERSION} or more reviews (
+            {rows.filter((r) => r.reviews >= MIN_REVIEWS_PER_VERSION).length} of {rows.length}). The
+            before and after figures count every review.
+          </p>
         </section>
       ))}
     </div>

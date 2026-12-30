@@ -30,6 +30,9 @@ export function versionRows(all: (string | null)[], inTheme: (string | null)[]):
 }
 
 export const MIN_REVIEWS_PER_SIDE = 100;
+// Below this a version's rate is noise (one complaint out of one review is 100%).
+// Only the chart drops them; the before/after totals still count every review.
+export const MIN_REVIEWS_PER_VERSION = 30;
 
 export function beforeAfter(rows: VersionRow[], fixVersion: string) {
   const fix = parseVersion(fixVersion);

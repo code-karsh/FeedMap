@@ -48,25 +48,25 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
             <TableRow>
               <TableHead>Theme</TableHead>
               <TableHead className="text-right">Reviews</TableHead>
-              <TableHead className="text-right">14-day growth</TableHead>
-              <TableHead className="text-right">Avg rating</TableHead>
-              <TableHead className="text-right">Avg severity</TableHead>
+              <TableHead className="hidden text-right md:table-cell">14-day growth</TableHead>
+              <TableHead className="hidden text-right sm:table-cell">Avg rating</TableHead>
+              <TableHead className="hidden text-right md:table-cell">Avg severity</TableHead>
               <TableHead className="text-right">Priority</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {themes.map((t) => (
               <TableRow key={t.id}>
-                <TableCell>
+                <TableCell className="min-w-40 whitespace-normal">
                   <Link href={`/themes/${t.id}`} className="font-medium underline-offset-2 hover:underline">
                     {t.name}
                   </Link>
-                  {t.description && <p className="text-xs text-muted-foreground">{t.description}</p>}
+                  {t.description && <p className="hidden sm:block text-xs text-muted-foreground">{t.description}</p>}
                 </TableCell>
                 <TableCell className="text-right">{t.volume}</TableCell>
-                <TableCell className="text-right">{pct(t.growth_14d, true)}</TableCell>
-                <TableCell className="text-right">{num(t.avg_rating)}</TableCell>
-                <TableCell className="text-right">{num(t.avg_severity)}</TableCell>
+                <TableCell className="hidden text-right md:table-cell">{pct(t.growth_14d, true)}</TableCell>
+                <TableCell className="hidden text-right sm:table-cell">{num(t.avg_rating)}</TableCell>
+                <TableCell className="hidden text-right md:table-cell">{num(t.avg_severity)}</TableCell>
                 <TableCell className="text-right">
                   <Badge>{num(t.priority_score, 2)}</Badge>
                 </TableCell>
@@ -104,6 +104,7 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
         <section>
           <h2 className="mb-2 font-medium">Complaints and requests per week</h2>
           <WeeklyChart data={weekly} />
+          <p className="mt-1 text-xs text-muted-foreground">The current, unfinished week is left out.</p>
           {app.history_start && (
             <p className="mt-1 text-xs text-muted-foreground">
               Weeks before {app.history_start} are left out. The scrape keeps the newest reviews up
