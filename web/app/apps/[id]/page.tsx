@@ -104,6 +104,7 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
         <section>
           <h2 className="mb-2 font-medium">Complaints and requests per week</h2>
           <WeeklyChart data={weekly} />
+          <p className="mt-1 text-xs text-muted-foreground">The current, unfinished week is left out.</p>
           {app.history_start && (
             <p className="mt-1 text-xs text-muted-foreground">
               Weeks before {app.history_start} are left out. The scrape keeps the newest reviews up

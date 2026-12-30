@@ -86,7 +86,8 @@ function mondayOf(d: Date): string {
 /**
  * Non-praise reviews per ISO week, for the dashboard chart. Weeks before the app's fully scraped
  * history (`historyStart`) are left out: the scrape keeps only the newest reviews up to a cap,
- * so older weeks are sparse and would look like a sudden spike.
+ * so older weeks are sparse and would look like a sudden spike. The current week is left out too:
+ * it is unfinished and would look like a sudden drop.
  */
 export async function getComplaintsByWeek(
   appId: number,
@@ -107,10 +108,11 @@ export async function getComplaintsByWeek(
     const start = new Date(historyStart);
     firstWeek = mondayOf(start) >= historyStart ? mondayOf(start) : mondayOf(new Date(start.getTime() + 7 * 864e5));
   }
+  const thisWeek = mondayOf(new Date());
   const buckets = new Map<string, number>();
   for (const r of rows) {
     const key = mondayOf(new Date(r.review_date));
-    if (key < firstWeek) continue;
+    if (key < firstWeek || key >= thisWeek) continue;
     buckets.set(key, (buckets.get(key) ?? 0) + 1);
   }
   return [...buckets.entries()].sort().map(([week, count]) => ({ week, count }));
