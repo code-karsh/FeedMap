@@ -28,12 +28,21 @@ class ThemeName(BaseModel):
 
 
 GENERIC_OTHER_SHARE = 0.5  # a theme is generic when more than this share of its reviews is `other`
+PRAISE_SHARE = 0.5  # ... or when more than this share of them is positive: praise, not a problem
 
 
-def is_generic(types: list[str | None]) -> bool:
-    """True when most of a theme's typed reviews are `other`: vague, no specific problem."""
-    typed = [t for t in types if t]
-    return bool(typed) and sum(t == "other" for t in typed) / len(typed) > GENERIC_OTHER_SHARE
+def is_generic(types: list[str | None], sentiments: list[str | None] = ()) -> bool:
+    """True for themes to hide: mostly `other` (vague, no specific problem) or mostly positive
+    (praise whose type is not `praise`, e.g. a happy review about delivery, typed `service`)."""
+    return (
+        _share(types, "other") > GENERIC_OTHER_SHARE
+        or _share(sentiments, "positive") > PRAISE_SHARE
+    )
+
+
+def _share(labels: list[str | None], value: str) -> float:
+    known = [x for x in labels if x]
+    return known.count(value) / len(known) if known else 0.0
 
 
 def naming_model() -> str:
@@ -83,7 +92,7 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
         for r in fetch_all(
             lambda: db.table("reviews")
             .select(
-                "review_id,app_id,text,rating,review_date,gloss_en,severity,type,theme_id,embedding"
+                "review_id,app_id,text,rating,review_date,gloss_en,severity,type,sentiment,theme_id,embedding"
             )
             .eq("app_id", app["id"])
             .neq("type", "praise")  # themes are problems and requests, not praise
@@ -133,7 +142,10 @@ def rebuild_app_themes(db, app: dict, now: datetime | None = None) -> int:
                 "avg_rating": s["avg_rating"],
                 "avg_severity": s["avg_severity"],
                 "priority_score": score,
-                "is_generic": is_generic([rows[i]["type"] for i in members[t]]),
+                "is_generic": is_generic(
+                    [rows[i]["type"] for i in members[t]],
+                    [rows[i]["sentiment"] for i in members[t]],
+                ),
                 "updated_at": now.isoformat(),
             }
         ).eq("id", t).execute()
